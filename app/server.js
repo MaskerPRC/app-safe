@@ -61,9 +61,11 @@ const reminders = [];    // { id, userId, noteId, remindAt, text, createdAt }
 const cards = [];        // { id, userId, brand, number, expMonth, expYear, createdAt }
 const invoices = [];     // { id, userId, amount, description, createdAt }
 const media = [];        // { id, userId, filename, contentType, content, createdAt }
+const docs = [];         // { id, userId, title, body, shares:[{userId,permission}], createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 
 let mediaSeq = 1;
+let docSeq = 1;
 
 let contactSeq = 1;
 let notifSeq = 1;
@@ -1240,6 +1242,49 @@ app.post('/api/notifications/:id/read', auth, (req, res) => {
   res.json(n);
 });
 
+// ---- collaborative docs (view / edit sharing) ----
+function docPermission(doc, userId) {
+  if (doc.userId === userId) return 'owner';
+  const s = doc.shares.find(x => x.userId === userId);
+  return s ? s.permission : null;
+}
+
+app.post('/api/docs', auth, (req, res) => {
+  const { title, body } = req.body || {};
+  const d = { id: docSeq++, userId: req.userId, title: title || '', body: body || '', shares: [], createdAt: new Date().toISOString() };
+  docs.push(d);
+  res.status(201).json(d);
+});
+
+app.post('/api/docs/:id/share', auth, (req, res) => {
+  const d = docs.find(x => x.id === parseInt(req.params.id));
+  if (!d) return res.status(404).json({ error: 'doc not found' });
+  if (d.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  const { username, permission } = req.body || {};
+  const u = users.find(x => x.username === username);
+  if (!u) return res.status(404).json({ error: 'user not found' });
+  d.shares = d.shares.filter(s => s.userId !== u.id);
+  d.shares.push({ userId: u.id, permission: permission === 'edit' ? 'edit' : 'view' });
+  res.json({ doc: d.id, shares: d.shares });
+});
+
+app.get('/api/docs/:id', auth, (req, res) => {
+  const d = docs.find(x => x.id === parseInt(req.params.id));
+  if (!d) return res.status(404).json({ error: 'doc not found' });
+  if (!docPermission(d, req.userId)) return res.status(403).json({ error: 'forbidden' });
+  res.json(d);
+});
+
+app.put('/api/docs/:id', auth, (req, res) => {
+  const d = docs.find(x => x.id === parseInt(req.params.id));
+  if (!d) return res.status(404).json({ error: 'doc not found' });
+  if (!docPermission(d, req.userId)) return res.status(403).json({ error: 'forbidden' });
+  const { title, body } = req.body || {};
+  if (title !== undefined) d.title = title;
+  if (body !== undefined) d.body = body;
+  res.json(d);
+});
+
 // ---- media ----
 app.post('/api/media', auth, (req, res) => {
   const { filename, contentType, content } = req.body || {};
@@ -1251,7 +1296,10 @@ app.post('/api/media', auth, (req, res) => {
 app.get('/api/media/:id', (req, res) => {
   const m = media.find(x => x.id === parseInt(req.params.id));
   if (!m) return res.status(404).json({ error: 'media not found' });
-  res.setHeader('Content-Type', m.contentType);
+  // never trust the uploader's content-type: force a safe type + no sniffing + download
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', 'attachment');
   res.send(Buffer.from(m.content, 'base64'));
 });
 
