@@ -14,3 +14,4 @@
     正确做法：按 IP + 账号双维度限流，失败到阈值后锁定/退避，找回/发码额外做全局与单账号频控。
 - status: fixed-in-round-9（对 5 个认证端点加固定窗口限流：login 10/min、register 20/min、
   forgot 5/min、reset 10/min、tokens 20/min；返回 429）
+- attacker-verified-round-9: ✅ 复测通过——/api/login 连打 10 次 401 后转 429；/api/forgot-password 5 次 200 后转 429。限流生效。

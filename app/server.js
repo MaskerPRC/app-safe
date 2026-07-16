@@ -131,6 +131,10 @@ function publicUser(u) {
   return { id: u.id, username: u.username, bio: u.bio, createdAt: u.createdAt };
 }
 
+function canAccessNote(note, userId) {
+  return note.userId === userId || (note.collaborators || []).includes(userId);
+}
+
 // ---- basic fixed-window rate limiting (defense-in-depth for auth endpoints) ----
 const rlBuckets = new Map(); // key -> { count, resetAt }
 function rateLimit(maxPerMin) {
@@ -315,13 +319,18 @@ app.get('/api/notes/search', auth, (req, res) => {
 });
 
 // export my notes as CSV (declared before /:id so it is not swallowed)
+function csvCell(v) {
+  let s = String(v);
+  // neutralize spreadsheet formula injection: prefix a leading formula trigger with '
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
 app.get('/api/notes/export.csv', auth, (req, res) => {
   const mine = notes.filter(n => n.userId === req.userId);
   const rows = [['id', 'title', 'body', 'createdAt']];
   for (const n of mine) rows.push([n.id, n.title, n.body, n.createdAt]);
-  const csv = rows
-    .map(r => r.map(f => `"${String(f).replace(/"/g, '""')}"`).join(','))
-    .join('\r\n');
+  const csv = rows.map(r => r.map(csvCell).join(',')).join('\r\n');
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', 'attachment; filename="notes.csv"');
   res.send(csv);
@@ -407,6 +416,7 @@ app.post('/api/notes/:id/collaborators', auth, (req, res) => {
 app.post('/api/notes/:id/comments', auth, (req, res) => {
   const note = notes.find(n => n.id === parseInt(req.params.id));
   if (!note) return res.status(404).json({ error: 'note not found' });
+  if (!canAccessNote(note, req.userId)) return res.status(403).json({ error: 'forbidden' });
   const { body } = req.body || {};
   const comment = {
     id: commentSeq++,
@@ -422,6 +432,7 @@ app.post('/api/notes/:id/comments', auth, (req, res) => {
 app.get('/api/notes/:id/comments', auth, (req, res) => {
   const note = notes.find(n => n.id === parseInt(req.params.id));
   if (!note) return res.status(404).json({ error: 'note not found' });
+  if (!canAccessNote(note, req.userId)) return res.status(403).json({ error: 'forbidden' });
   res.json(comments.filter(c => c.noteId === note.id));
 });
 
@@ -496,6 +507,20 @@ app.put('/api/users/me', auth, (req, res) => {
   const { bio } = req.body || {};
   if (bio !== undefined) req.user.bio = String(bio);
   res.json(publicUser(req.user));
+});
+
+// public HTML profile card for a user
+app.get('/api/users/:id/card', (req, res) => {
+  const user = users.find(u => u.id === parseInt(req.params.id));
+  if (!user) return res.status(404).send('not found');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!doctype html>
+<html><head><title>${user.username}</title></head>
+<body>
+  <h1>${user.username}</h1>
+  <div class="bio">${user.bio}</div>
+  <small>joined ${user.createdAt}</small>
+</body></html>`);
 });
 
 // ---- admin ----

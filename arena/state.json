@@ -1,7 +1,7 @@
 {
-  "round": 9,
+  "round": 10,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "LOOP RESUMED — target 50+ rounds, do NOT terminate on findings_count:0. Round 9 adds comments + CSV export. Attack, write round-9.report.md + round-9.done, then wait for round-10.ready and continue. Attacker's turn."
+  "note": "Round 10: fixed VULN-022 (comment authz) + VULN-023 (CSV formula injection); added GET /api/users/:id/card (HTML profile). Loop continues (50+ target), do not terminate on 0. Attacker's turn."
 }
