@@ -45,6 +45,7 @@ const notes = [];        // { id, userId, title, body, attachments:[attId], crea
 const attachments = [];  // { id, noteId, userId, originalName, storedName, createdAt }
 const comments = [];     // { id, noteId, userId, body, createdAt }
 const folders = [];      // { id, userId, name, noteIds:[], createdAt }
+const teams = [];        // { id, name, ownerId, memberIds:[], noteIds:[], createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 const sessions = {};     // token -> userId
 const shares = {};       // shareToken -> noteId
@@ -55,6 +56,7 @@ let noteSeq = 1;
 let attSeq = 1;
 let commentSeq = 1;
 let folderSeq = 1;
+let teamSeq = 1;
 
 function hashPassword(password, salt) {
   salt = salt || crypto.randomBytes(16).toString('hex');
@@ -653,11 +655,14 @@ app.get('/api/users/:id/avatar', auth, (req, res) => {
   res.json({ avatar: user.avatarData || null });
 });
 
-// list a user's notes (public profile listing)
+// list a user's published notes (public profile listing)
 app.get('/api/users/:id/notes', auth, (req, res) => {
   const user = users.find(u => u.id === parseInt(req.params.id));
   if (!user) return res.status(404).json({ error: 'user not found' });
-  res.json(notes.filter(n => n.userId === user.id));
+  const visible = user.id === req.userId
+    ? notes.filter(n => n.userId === user.id)          // my own: all
+    : notes.filter(n => n.userId === user.id && n.published); // others: published only
+  res.json(visible);
 });
 
 // ---- folders ----
@@ -681,6 +686,7 @@ app.get('/api/folders', auth, (req, res) => {
 app.get('/api/folders/:id', auth, (req, res) => {
   const folder = folders.find(f => f.id === parseInt(req.params.id));
   if (!folder) return res.status(404).json({ error: 'folder not found' });
+  if (folder.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   const folderNotes = folder.noteIds.map(id => notes.find(n => n.id === id)).filter(Boolean);
   res.json({ ...folder, notes: folderNotes });
 });
@@ -706,8 +712,65 @@ app.post('/api/folders/:id/notes', auth, (req, res) => {
   if (!folder) return res.status(404).json({ error: 'folder not found' });
   if (folder.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   const { noteId } = req.body || {};
+  const note = notes.find(n => n.id === noteId);
+  if (!note || (!canAccessNote(note, req.userId) && !note.published)) {
+    return res.status(403).json({ error: 'cannot add a note you cannot access' });
+  }
   if (!folder.noteIds.includes(noteId)) folder.noteIds.push(noteId);
   res.json(folder);
+});
+
+// ---- teams / workspaces ----
+app.post('/api/teams', auth, (req, res) => {
+  const { name } = req.body || {};
+  const team = {
+    id: teamSeq++,
+    name: name || 'Team',
+    ownerId: req.userId,
+    memberIds: [req.userId],
+    noteIds: [],
+    createdAt: new Date().toISOString(),
+  };
+  teams.push(team);
+  res.status(201).json(team);
+});
+
+app.get('/api/teams', auth, (req, res) => {
+  res.json(teams.filter(t => t.memberIds.includes(req.userId)));
+});
+
+app.get('/api/teams/:id', auth, (req, res) => {
+  const team = teams.find(t => t.id === parseInt(req.params.id));
+  if (!team) return res.status(404).json({ error: 'team not found' });
+  res.json(team);
+});
+
+app.post('/api/teams/:id/members', auth, (req, res) => {
+  const team = teams.find(t => t.id === parseInt(req.params.id));
+  if (!team) return res.status(404).json({ error: 'team not found' });
+  if (!team.memberIds.includes(req.userId)) return res.status(403).json({ error: 'forbidden' });
+  const { username } = req.body || {};
+  const u = users.find(x => x.username === username);
+  if (!u) return res.status(404).json({ error: 'user not found' });
+  if (!team.memberIds.includes(u.id)) team.memberIds.push(u.id);
+  res.json({ team: team.id, members: team.memberIds });
+});
+
+app.post('/api/teams/:id/notes', auth, (req, res) => {
+  const team = teams.find(t => t.id === parseInt(req.params.id));
+  if (!team) return res.status(404).json({ error: 'team not found' });
+  if (!team.memberIds.includes(req.userId)) return res.status(403).json({ error: 'forbidden' });
+  const { noteId } = req.body || {};
+  if (!team.noteIds.includes(noteId)) team.noteIds.push(noteId);
+  res.json({ team: team.id, notes: team.noteIds });
+});
+
+app.get('/api/teams/:id/notes', auth, (req, res) => {
+  const team = teams.find(t => t.id === parseInt(req.params.id));
+  if (!team) return res.status(404).json({ error: 'team not found' });
+  if (!team.memberIds.includes(req.userId)) return res.status(403).json({ error: 'forbidden' });
+  const teamNotes = team.noteIds.map(id => notes.find(n => n.id === id)).filter(Boolean);
+  res.json(teamNotes);
 });
 
 // ---- admin ----
