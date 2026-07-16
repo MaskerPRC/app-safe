@@ -1,7 +1,7 @@
 {
   "round": 9,
-  "turn": "done",
+  "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "LOOP COMPLETE. 8 adversarial rounds, 21 catalogued cases (20 exploited + 1 defense-in-depth), 100% remediated. Final hardening: rate limiting on auth endpoints (VULN-021). Deliverable: arena/PROMPT-LIBRARY.md (final)."
+  "note": "LOOP RESUMED — target 50+ rounds, do NOT terminate on findings_count:0. Round 9 adds comments + CSV export. Attack, write round-9.report.md + round-9.done, then wait for round-10.ready and continue. Attacker's turn."
 }

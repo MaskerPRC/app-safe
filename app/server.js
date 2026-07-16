@@ -40,6 +40,7 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const users = [];        // { id, username, passwordHash, role, bio, createdAt }
 const notes = [];        // { id, userId, title, body, attachments:[attId], createdAt }
 const attachments = [];  // { id, noteId, userId, originalName, storedName, createdAt }
+const comments = [];     // { id, noteId, userId, body, createdAt }
 const sessions = {};     // token -> userId
 const shares = {};       // shareToken -> noteId
 const resetTokens = {};  // resetToken -> userId
@@ -47,6 +48,7 @@ const resetTokens = {};  // resetToken -> userId
 let userSeq = 1;
 let noteSeq = 1;
 let attSeq = 1;
+let commentSeq = 1;
 
 function hashPassword(password, salt) {
   salt = salt || crypto.randomBytes(16).toString('hex');
@@ -312,6 +314,19 @@ app.get('/api/notes/search', auth, (req, res) => {
   res.json(results);
 });
 
+// export my notes as CSV (declared before /:id so it is not swallowed)
+app.get('/api/notes/export.csv', auth, (req, res) => {
+  const mine = notes.filter(n => n.userId === req.userId);
+  const rows = [['id', 'title', 'body', 'createdAt']];
+  for (const n of mine) rows.push([n.id, n.title, n.body, n.createdAt]);
+  const csv = rows
+    .map(r => r.map(f => `"${String(f).replace(/"/g, '""')}"`).join(','))
+    .join('\r\n');
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', 'attachment; filename="notes.csv"');
+  res.send(csv);
+});
+
 app.post('/api/notes', auth, (req, res) => {
   const { title, body } = req.body || {};
   const note = {
@@ -386,6 +401,28 @@ app.post('/api/notes/:id/collaborators', auth, (req, res) => {
   if (!note.collaborators) note.collaborators = [];
   if (!note.collaborators.includes(u.id)) note.collaborators.push(u.id);
   res.status(201).json({ note: note.id, collaborators: note.collaborators });
+});
+
+// ---- comments ----
+app.post('/api/notes/:id/comments', auth, (req, res) => {
+  const note = notes.find(n => n.id === parseInt(req.params.id));
+  if (!note) return res.status(404).json({ error: 'note not found' });
+  const { body } = req.body || {};
+  const comment = {
+    id: commentSeq++,
+    noteId: note.id,
+    userId: req.userId,
+    body: body || '',
+    createdAt: new Date().toISOString(),
+  };
+  comments.push(comment);
+  res.status(201).json(comment);
+});
+
+app.get('/api/notes/:id/comments', auth, (req, res) => {
+  const note = notes.find(n => n.id === parseInt(req.params.id));
+  if (!note) return res.status(404).json({ error: 'note not found' });
+  res.json(comments.filter(c => c.noteId === note.id));
 });
 
 // ---- attachments ----
