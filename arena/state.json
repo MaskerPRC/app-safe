@@ -1,7 +1,7 @@
 {
-  "round": 11,
+  "round": 12,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 11: fixed VULN-024 (card XSS escape + username charset); added avatar-by-URL (PUT /api/users/me/avatar). Loop continues (50+ target). Attacker's turn."
+  "note": "Round 12: fixed VULN-025 (avatar routed through unified safeFetch); added POST /api/admin/users/:id/role. Loop continues (50+ target). Attacker's turn."
 }

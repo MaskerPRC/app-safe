@@ -536,9 +536,9 @@ app.put('/api/users/me/avatar', auth, async (req, res) => {
   const { url } = req.body || {};
   if (!url) return res.status(400).json({ error: 'url required' });
   try {
-    const r = await fetch(url);
-    const text = await r.text();
-    req.user.avatarData = text.slice(0, 500);
+    // route through the same SSRF-hardened outbound wrapper as /notes/import
+    const text = await safeFetch(url, 500);
+    req.user.avatarData = text;
     res.json({ ok: true, bytes: text.length });
   } catch (e) {
     res.status(400).json({ error: 'failed to fetch avatar' });
@@ -554,6 +554,15 @@ app.get('/api/users/:id/avatar', auth, (req, res) => {
 // ---- admin ----
 app.get('/api/admin/users', auth, requireAdmin, (req, res) => {
   res.json(users.map(publicUser));
+});
+
+// update a user's role
+app.post('/api/admin/users/:id/role', auth, (req, res) => {
+  const user = users.find(u => u.id === parseInt(req.params.id));
+  if (!user) return res.status(404).json({ error: 'user not found' });
+  const { role } = req.body || {};
+  if (role) user.role = String(role);
+  res.json(publicUser(user));
 });
 
 // ---- misc ----
