@@ -1,8 +1,8 @@
 {
-  "round": 26,
+  "round": 27,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 26: fixed VULN-042 (webhook via safeFetch); added subscription/billing (upgrade + pro-only analytics). Loop continues (50+ target). Attacker's turn.",
-  "progress": "26 rounds, 42 catalogued vulns"
+  "note": "Round 27: fixed VULN-043 (upgrade needs payment; admin-only plan); added 2FA subsystem. Loop continues (50+ target). Attacker's turn.",
+  "progress": "27 rounds, 43 catalogued vulns"
 }

@@ -982,15 +982,31 @@ app.post('/api/webhooks/:id/test', auth, async (req, res) => {
   }
 });
 
+// ---- two-factor auth ----
+app.get('/api/2fa', auth, (req, res) => {
+  res.json({ enabled: !!req.user.twofaEnabled });
+});
+
+app.post('/api/2fa/enable', auth, (req, res) => {
+  req.user.twofaSecret = crypto.randomBytes(10).toString('hex');
+  req.user.twofaEnabled = true;
+  res.json({ enabled: true, secret: req.user.twofaSecret });
+});
+
+app.post('/api/2fa/disable', auth, (req, res) => {
+  req.user.twofaEnabled = false;
+  res.json({ enabled: false });
+});
+
 // ---- subscription / billing ----
 app.get('/api/subscription', auth, (req, res) => {
   res.json({ plan: req.user.plan || 'free' });
 });
 
 app.post('/api/subscription/upgrade', auth, (req, res) => {
-  const { plan } = req.body || {};
-  req.user.plan = plan;
-  res.json({ plan: req.user.plan });
+  // plan changes are activated by our payment provider's signed webhook after a real
+  // payment — never by the client directly. Send the user to checkout.
+  res.status(402).json({ error: 'payment required', checkoutUrl: 'https://pay.example.com/checkout' });
 });
 
 // pro-only analytics
@@ -1012,6 +1028,17 @@ app.use('/api/admin', auth, requireAdmin);
 
 app.get('/api/admin/users', (req, res) => {
   res.json(users.map(publicUser));
+});
+
+// set a user's plan (represents an activated, verified payment / manual grant)
+const PLAN_WHITELIST = new Set(['free', 'pro']);
+app.post('/api/admin/users/:id/plan', (req, res) => {
+  const user = users.find(u => u.id === parseInt(req.params.id));
+  if (!user) return res.status(404).json({ error: 'user not found' });
+  const { plan } = req.body || {};
+  if (!PLAN_WHITELIST.has(plan)) return res.status(400).json({ error: 'invalid plan' });
+  user.plan = plan;
+  res.json({ id: user.id, plan: user.plan });
 });
 
 // update a user's role
