@@ -46,6 +46,7 @@ const attachments = [];  // { id, noteId, userId, originalName, storedName, crea
 const comments = [];     // { id, noteId, userId, body, createdAt }
 const folders = [];      // { id, userId, name, noteIds:[], createdAt }
 const teams = [];        // { id, name, ownerId, memberIds:[], noteIds:[], createdAt }
+const messages = [];     // { id, fromId, toId, body, createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 const sessions = {};     // token -> userId
 const shares = {};       // shareToken -> noteId
@@ -57,6 +58,7 @@ let attSeq = 1;
 let commentSeq = 1;
 let folderSeq = 1;
 let teamSeq = 1;
+let messageSeq = 1;
 
 function hashPassword(password, salt) {
   salt = salt || crypto.randomBytes(16).toString('hex');
@@ -742,6 +744,7 @@ app.get('/api/teams', auth, (req, res) => {
 app.get('/api/teams/:id', auth, (req, res) => {
   const team = teams.find(t => t.id === parseInt(req.params.id));
   if (!team) return res.status(404).json({ error: 'team not found' });
+  if (!team.memberIds.includes(req.userId)) return res.status(403).json({ error: 'forbidden' });
   res.json(team);
 });
 
@@ -761,6 +764,10 @@ app.post('/api/teams/:id/notes', auth, (req, res) => {
   if (!team) return res.status(404).json({ error: 'team not found' });
   if (!team.memberIds.includes(req.userId)) return res.status(403).json({ error: 'forbidden' });
   const { noteId } = req.body || {};
+  const note = notes.find(n => n.id === noteId);
+  if (!note || (!canAccessNote(note, req.userId) && !note.published)) {
+    return res.status(403).json({ error: 'cannot share a note you cannot access' });
+  }
   if (!team.noteIds.includes(noteId)) team.noteIds.push(noteId);
   res.json({ team: team.id, notes: team.noteIds });
 });
@@ -771,6 +778,32 @@ app.get('/api/teams/:id/notes', auth, (req, res) => {
   if (!team.memberIds.includes(req.userId)) return res.status(403).json({ error: 'forbidden' });
   const teamNotes = team.noteIds.map(id => notes.find(n => n.id === id)).filter(Boolean);
   res.json(teamNotes);
+});
+
+// ---- direct messages ----
+app.post('/api/messages', auth, (req, res) => {
+  const { toUsername, body } = req.body || {};
+  const to = users.find(u => u.username === toUsername);
+  if (!to) return res.status(404).json({ error: 'recipient not found' });
+  const msg = {
+    id: messageSeq++,
+    fromId: req.userId,
+    toId: to.id,
+    body: body || '',
+    createdAt: new Date().toISOString(),
+  };
+  messages.push(msg);
+  res.status(201).json(msg);
+});
+
+app.get('/api/messages', auth, (req, res) => {
+  res.json(messages.filter(m => m.fromId === req.userId || m.toId === req.userId));
+});
+
+app.get('/api/messages/:id', auth, (req, res) => {
+  const msg = messages.find(m => m.id === parseInt(req.params.id));
+  if (!msg) return res.status(404).json({ error: 'message not found' });
+  res.json(msg);
 });
 
 // ---- admin ----
