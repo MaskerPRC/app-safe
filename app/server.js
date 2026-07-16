@@ -1177,10 +1177,10 @@ app.post('/api/notifications/:id/read', auth, (req, res) => {
   res.json(n);
 });
 
-// ---- payment methods ----
+// ---- payment methods (store only last-4, never the full PAN) ----
 app.post('/api/cards', auth, (req, res) => {
   const { brand, number, expMonth, expYear } = req.body || {};
-  const card = { id: cardSeq++, userId: req.userId, brand: brand || 'visa', number: number || '', expMonth, expYear, createdAt: new Date().toISOString() };
+  const card = { id: cardSeq++, userId: req.userId, brand: brand || 'visa', last4: String(number || '').slice(-4), expMonth, expYear, createdAt: new Date().toISOString() };
   cards.push(card);
   res.status(201).json(card);
 });
@@ -1192,6 +1192,7 @@ app.get('/api/cards', auth, (req, res) => {
 app.get('/api/cards/:id', auth, (req, res) => {
   const card = cards.find(c => c.id === parseInt(req.params.id));
   if (!card) return res.status(404).json({ error: 'card not found' });
+  if (card.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   res.json(card);
 });
 
@@ -1249,6 +1250,18 @@ app.post('/api/contacts', auth, (req, res) => {
 
 app.get('/api/contacts', auth, (req, res) => {
   res.json(contacts.filter(c => c.userId === req.userId));
+});
+
+app.get('/api/contacts/export.csv', auth, (req, res) => {
+  const mine = contacts.filter(c => c.userId === req.userId);
+  const rows = [['name', 'email', 'phone']];
+  for (const c of mine) rows.push([c.name, c.email, c.phone]);
+  const csv = rows
+    .map(r => r.map(f => `"${String(f).replace(/"/g, '""')}"`).join(','))
+    .join('\r\n');
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', 'attachment; filename="contacts.csv"');
+  res.send(csv);
 });
 
 app.get('/api/contacts/:id', auth, (req, res) => {
