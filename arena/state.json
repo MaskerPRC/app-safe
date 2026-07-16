@@ -1,8 +1,8 @@
 {
-  "round": 32,
+  "round": 33,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 32: fixed VULN-048 (audit self-scoped); added data export subsystem. Loop continues (50+ target). Attacker's turn.",
-  "progress": "32 rounds, 48 catalogued vulns"
+  "note": "Round 33: fixed VULN-049 (export ownership); added comment edit/delete. Loop continues (50+ target). Attacker's turn.",
+  "progress": "33 rounds, 49 catalogued vulns"
 }

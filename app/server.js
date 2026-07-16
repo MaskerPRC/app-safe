@@ -634,6 +634,21 @@ app.get('/api/notes/:id/comments', auth, (req, res) => {
   res.json(comments.filter(c => c.noteId === note.id));
 });
 
+app.put('/api/comments/:id', auth, (req, res) => {
+  const c = comments.find(x => x.id === parseInt(req.params.id));
+  if (!c) return res.status(404).json({ error: 'comment not found' });
+  const { body } = req.body || {};
+  if (body !== undefined) c.body = body;
+  res.json(c);
+});
+
+app.delete('/api/comments/:id', auth, (req, res) => {
+  const c = comments.find(x => x.id === parseInt(req.params.id));
+  if (!c) return res.status(404).json({ error: 'comment not found' });
+  comments.splice(comments.indexOf(c), 1);
+  res.json({ ok: true });
+});
+
 // ---- attachments ----
 // upload a file onto one of my notes (content is base64); server assigns storage name
 app.post('/api/notes/:id/attachments', auth, (req, res) => {
@@ -1118,6 +1133,7 @@ app.post('/api/export', auth, (req, res) => {
 app.get('/api/export/:id', auth, (req, res) => {
   const job = exportJobs.find(e => e.id === parseInt(req.params.id));
   if (!job) return res.status(404).json({ error: 'export not found' });
+  if (job.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   res.json(job);
 });
 
