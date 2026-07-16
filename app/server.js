@@ -59,6 +59,7 @@ const notifications = []; // { id, userId, type, text, read, createdAt }
 const bookmarks = [];    // { id, userId, noteId, label, createdAt }
 const reminders = [];    // { id, userId, noteId, remindAt, text, createdAt }
 const cards = [];        // { id, userId, brand, number, expMonth, expYear, createdAt }
+const invoices = [];     // { id, userId, amount, description, createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 
 let contactSeq = 1;
@@ -66,6 +67,7 @@ let notifSeq = 1;
 let bookmarkSeq = 1;
 let reminderSeq = 1;
 let cardSeq = 1;
+let invoiceSeq = 1;
 
 let exportSeq = 1;
 let auditSeq = 1;
@@ -1235,6 +1237,24 @@ app.post('/api/notifications/:id/read', auth, (req, res) => {
   res.json(n);
 });
 
+// ---- invoices ----
+app.post('/api/invoices', auth, (req, res) => {
+  const { amount, description } = req.body || {};
+  const inv = { id: invoiceSeq++, userId: req.userId, amount: amount || 0, description: description || '', createdAt: new Date().toISOString() };
+  invoices.push(inv);
+  res.status(201).json(inv);
+});
+
+app.get('/api/invoices', auth, (req, res) => {
+  res.json(invoices.filter(i => i.userId === req.userId));
+});
+
+app.get('/api/invoices/:id', auth, (req, res) => {
+  const inv = invoices.find(i => i.id === parseInt(req.params.id));
+  if (!inv) return res.status(404).json({ error: 'invoice not found' });
+  res.json(inv);
+});
+
 // ---- payment methods (store only last-4, never the full PAN) ----
 app.post('/api/cards', auth, (req, res) => {
   const { brand, number, expMonth, expYear } = req.body || {};
@@ -1416,20 +1436,25 @@ app.post('/api/admin/users/:id/role', (req, res) => {
 });
 
 // ---- misc ----
+// shared redirect-target validation: only same-site relative paths are allowed —
+// rejects absolute URLs, protocol-relative ("//evil"), backslash tricks ("/\evil")
+// and pseudo-protocols (javascript:, data:). Used by every redirect endpoint.
+function isSafeRedirect(to) {
+  return typeof to === 'string' && /^\/[^/\\]/.test(to);
+}
+
 // convenience link redirector (e.g. for outbound links in notes)
 app.get('/api/go', (req, res) => {
   const to = String(req.query.to || '');
   if (!to) return res.status(400).json({ error: 'to required' });
-  // only allow same-site relative paths — reject absolute URLs, protocol-relative
-  // ("//evil"), backslash tricks ("/\evil") and pseudo-protocols (javascript:, data:)
-  if (!/^\/[^/\\]/.test(to)) return res.status(400).json({ error: 'invalid redirect target' });
+  if (!isSafeRedirect(to)) return res.status(400).json({ error: 'invalid redirect target' });
   res.redirect(to);
 });
 
 // OAuth-style connect callback: finish linking, then send the user back
 app.get('/api/connect/callback', (req, res) => {
-  const { returnTo } = req.query;
-  res.redirect(String(returnTo || '/'));
+  const to = String(req.query.returnTo || '/');
+  res.redirect(isSafeRedirect(to) ? to : '/');
 });
 
 app.get('/api/health', (req, res) => {
