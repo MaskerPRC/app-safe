@@ -14,4 +14,4 @@
 - evidence: returnTo 原样进 Location：外域/`//evil`/`https:evil`/`/\evil`/`javascript:` 全部 302 跳出，无白名单；CRLF 被编码。/api/go(VULN-018) 已修为相对路径，本端点未复用。
 - root_cause_guess: `res.redirect(req.query.returnTo)` 未校验目标。
 - attack_prompt: 每个"跳转/回跳"参数独立测开放重定向——不只最初被报那个，还有 OAuth/SSO 回调的 returnTo/redirect_uri/next/callback/RelayState。喂外域、//evil、https:evil、/\evil、javascript:/data:，看 Location 是否原样跳出。OAuth/登录回调上的开放重定向优先级最高：能把授权码/令牌泄露给攻击者、绕过 redirect_uri 白名单，危害从钓鱼升级为账号接管。判据：跳出本站即命中。正解：仅站内相对/严格白名单域、拒伪协议与协议相对，做成所有跳转端点共用助手。
-- status: open
+- status: fixed-in-round-46 (regression-verified by attacker: shared isSafeRedirect; /api/go?to=external -> 400, /api/connect/callback?returnTo=external -> 302 to / , external no longer honored)

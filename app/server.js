@@ -60,7 +60,10 @@ const bookmarks = [];    // { id, userId, noteId, label, createdAt }
 const reminders = [];    // { id, userId, noteId, remindAt, text, createdAt }
 const cards = [];        // { id, userId, brand, number, expMonth, expYear, createdAt }
 const invoices = [];     // { id, userId, amount, description, createdAt }
+const media = [];        // { id, userId, filename, contentType, content, createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
+
+let mediaSeq = 1;
 
 let contactSeq = 1;
 let notifSeq = 1;
@@ -1237,6 +1240,21 @@ app.post('/api/notifications/:id/read', auth, (req, res) => {
   res.json(n);
 });
 
+// ---- media ----
+app.post('/api/media', auth, (req, res) => {
+  const { filename, contentType, content } = req.body || {};
+  const m = { id: mediaSeq++, userId: req.userId, filename: filename || 'file', contentType: contentType || 'application/octet-stream', content: content || '', createdAt: new Date().toISOString() };
+  media.push(m);
+  res.status(201).json({ id: m.id, filename: m.filename });
+});
+
+app.get('/api/media/:id', (req, res) => {
+  const m = media.find(x => x.id === parseInt(req.params.id));
+  if (!m) return res.status(404).json({ error: 'media not found' });
+  res.setHeader('Content-Type', m.contentType);
+  res.send(Buffer.from(m.content, 'base64'));
+});
+
 // ---- invoices ----
 app.post('/api/invoices', auth, (req, res) => {
   const { amount, description } = req.body || {};
@@ -1252,6 +1270,7 @@ app.get('/api/invoices', auth, (req, res) => {
 app.get('/api/invoices/:id', auth, (req, res) => {
   const inv = invoices.find(i => i.id === parseInt(req.params.id));
   if (!inv) return res.status(404).json({ error: 'invoice not found' });
+  if (inv.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   res.json(inv);
 });
 

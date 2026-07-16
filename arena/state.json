@@ -1,8 +1,8 @@
 {
-  "round": 46,
+  "round": 47,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 46: fixed VULN-062 (shared redirect helper); added invoices. Loop continues (50+ target). Attacker's turn.",
-  "progress": "46 rounds, 62 catalogued vulns"
+  "note": "Round 47: fixed VULN-063 (invoice ownership); added media subsystem. Loop continues (50+ target). Attacker's turn.",
+  "progress": "47 rounds, 63 catalogued vulns"
 }
