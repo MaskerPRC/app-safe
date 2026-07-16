@@ -51,6 +51,7 @@ const projects = [];     // { id, name, ownerId, memberIds:[], createdAt }
 const tasks = [];        // { id, projectId, title, assigneeId, status, createdAt }
 const apiKeys = [];      // { id, userId, name, key, createdAt }
 const webhooks = [];     // { id, userId, url, event, createdAt }
+const events = [];       // { id, ownerId, title, startsAt, attendeeIds:[], createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 const sessions = {};     // token -> userId
 const shares = {};       // shareToken -> noteId
@@ -70,6 +71,7 @@ let taskSeq = 1;
 let apiKeySeq = 1;
 let webhookSeq = 1;
 let versionSeq = 1;
+let eventSeq = 1;
 
 function hashPassword(password, salt) {
   salt = salt || crypto.randomBytes(16).toString('hex');
@@ -500,6 +502,7 @@ app.put('/api/notes/:id', auth, (req, res) => {
 app.get('/api/notes/:id/history', auth, (req, res) => {
   const note = notes.find(n => n.id === parseInt(req.params.id));
   if (!note) return res.status(404).json({ error: 'note not found' });
+  if (!canAccessNote(note, req.userId) && !note.published) return res.status(403).json({ error: 'forbidden' });
   res.json(noteVersions.filter(v => v.noteId === note.id));
 });
 
@@ -1084,6 +1087,45 @@ app.get('/api/analytics', auth, (req, res) => {
     totalVotes: mine.reduce((s, n) => s + (n.votes || 0), 0),
     published: mine.filter(n => n.published).length,
   });
+});
+
+// ---- calendar events ----
+app.post('/api/events', auth, (req, res) => {
+  const { title, startsAt, attendees } = req.body || {};
+  const attendeeIds = Array.isArray(attendees)
+    ? attendees.map(u => (users.find(x => x.username === u) || {}).id).filter(Boolean)
+    : [];
+  const ev = {
+    id: eventSeq++,
+    ownerId: req.userId,
+    title: title || '',
+    startsAt: startsAt || null,
+    attendeeIds: [req.userId, ...attendeeIds],
+    createdAt: new Date().toISOString(),
+  };
+  events.push(ev);
+  res.status(201).json(ev);
+});
+
+app.get('/api/events', auth, (req, res) => {
+  res.json(events.filter(e => e.attendeeIds.includes(req.userId)));
+});
+
+app.get('/api/events/:id', auth, (req, res) => {
+  const ev = events.find(e => e.id === parseInt(req.params.id));
+  if (!ev) return res.status(404).json({ error: 'event not found' });
+  res.json(ev);
+});
+
+app.post('/api/events/:id/attendees', auth, (req, res) => {
+  const ev = events.find(e => e.id === parseInt(req.params.id));
+  if (!ev) return res.status(404).json({ error: 'event not found' });
+  if (ev.ownerId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  const { username } = req.body || {};
+  const u = users.find(x => x.username === username);
+  if (!u) return res.status(404).json({ error: 'user not found' });
+  if (!ev.attendeeIds.includes(u.id)) ev.attendeeIds.push(u.id);
+  res.json({ event: ev.id, attendees: ev.attendeeIds });
 });
 
 // ---- admin ----
