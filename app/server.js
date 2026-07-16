@@ -52,7 +52,13 @@ const tasks = [];        // { id, projectId, title, assigneeId, status, createdA
 const apiKeys = [];      // { id, userId, name, key, createdAt }
 const webhooks = [];     // { id, userId, url, event, createdAt }
 const events = [];       // { id, ownerId, title, startsAt, attendeeIds:[], createdAt }
+const auditLog = [];     // { id, userId, action, meta, at }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
+
+let auditSeq = 1;
+function audit(userId, action, meta) {
+  auditLog.push({ id: auditSeq++, userId, action, meta: meta || {}, at: new Date().toISOString() });
+}
 const sessions = {};     // token -> userId
 const shares = {};       // shareToken -> noteId
 const resetTokens = {};  // resetToken -> userId
@@ -302,6 +308,7 @@ app.post('/api/login', rateLimit(10), (req, res) => {
   if (!user || !verifyPassword(password, user.passwordHash)) {
     return res.status(401).json({ error: 'invalid credentials' });
   }
+  audit(user.id, 'login', { username: user.username });
   // enforce the second factor when the account has 2FA enabled. Password has been
   // verified here, so we hand back a short-lived challenge that step 2 must present —
   // step 2 can't be reached with just a userId + guessed code.
@@ -1089,6 +1096,11 @@ app.get('/api/analytics', auth, (req, res) => {
   });
 });
 
+// ---- audit log ----
+app.get('/api/audit', auth, (req, res) => {
+  res.json(auditLog);
+});
+
 // ---- calendar events ----
 app.post('/api/events', auth, (req, res) => {
   const { title, startsAt, attendees } = req.body || {};
@@ -1114,6 +1126,7 @@ app.get('/api/events', auth, (req, res) => {
 app.get('/api/events/:id', auth, (req, res) => {
   const ev = events.find(e => e.id === parseInt(req.params.id));
   if (!ev) return res.status(404).json({ error: 'event not found' });
+  if (!ev.attendeeIds.includes(req.userId)) return res.status(403).json({ error: 'forbidden' });
   res.json(ev);
 });
 

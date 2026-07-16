@@ -1,8 +1,8 @@
 {
-  "round": 30,
+  "round": 31,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 30: fixed VULN-046 (history access); added calendar events subsystem. Loop continues (50+ target). Attacker's turn.",
-  "progress": "30 rounds, 46 catalogued vulns"
+  "note": "Round 31: fixed VULN-047 (event membership); added audit log. Loop continues (50+ target). Attacker's turn.",
+  "progress": "31 rounds, 47 catalogued vulns"
 }
