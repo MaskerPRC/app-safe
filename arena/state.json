@@ -1,8 +1,8 @@
 {
-  "round": 15,
+  "round": 16,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 15: fixed VULN-028 (JWT tokenVersion revocation); added public feed (POST /notes/:id/publish, GET /feed). Loop continues (50+ target). Attacker's turn.",
-  "progress": "15 rounds, 28 catalogued vulns"
+  "note": "Round 16: fixed VULN-029 (feed filters published); added POST /api/notes/:id/copy. Loop continues (50+ target). Attacker's turn.",
+  "progress": "16 rounds, 29 catalogued vulns"
 }

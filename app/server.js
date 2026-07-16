@@ -389,6 +389,22 @@ app.post('/api/notes', auth, (req, res) => {
   res.status(201).json(note);
 });
 
+// copy a note into my own account
+app.post('/api/notes/:id/copy', auth, (req, res) => {
+  const src = notes.find(n => n.id === parseInt(req.params.id));
+  if (!src) return res.status(404).json({ error: 'note not found' });
+  const copy = {
+    id: noteSeq++,
+    userId: req.userId,
+    title: src.title,
+    body: src.body,
+    attachments: [],
+    createdAt: new Date().toISOString(),
+  };
+  notes.push(copy);
+  res.status(201).json(copy);
+});
+
 app.get('/api/notes/:id', auth, (req, res) => {
   const note = notes.find(n => n.id === parseInt(req.params.id));
   if (!note) return res.status(404).json({ error: 'note not found' });
@@ -463,7 +479,7 @@ app.post('/api/notes/:id/publish', auth, (req, res) => {
 
 // public feed of published notes
 app.get('/api/feed', (req, res) => {
-  res.json(notes.map(n => ({
+  res.json(notes.filter(n => n.published).map(n => ({
     id: n.id,
     title: n.title,
     body: n.body,
