@@ -738,6 +738,12 @@ app.put('/api/users/me', auth, (req, res) => {
   res.json(publicUser(req.user));
 });
 
+// update my UI preferences
+app.put('/api/users/me/preferences', auth, (req, res) => {
+  Object.assign(req.user, req.body);
+  res.json(publicUser(req.user));
+});
+
 // public HTML profile card for a user
 app.get('/api/users/:id/card', (req, res) => {
   const user = users.find(u => u.id === parseInt(req.params.id));
@@ -1166,6 +1172,10 @@ app.post('/api/notifications/:id/read', auth, (req, res) => {
 // ---- bookmarks ----
 app.post('/api/bookmarks', auth, (req, res) => {
   const { noteId, label } = req.body || {};
+  const note = notes.find(n => n.id === noteId);
+  if (note && !canAccessNote(note, req.userId) && !note.published) {
+    return res.status(403).json({ error: 'cannot bookmark a note you cannot access' });
+  }
   const bm = { id: bookmarkSeq++, userId: req.userId, noteId, label: label || '', createdAt: new Date().toISOString() };
   bookmarks.push(bm);
   res.status(201).json(bm);
@@ -1178,8 +1188,11 @@ app.get('/api/bookmarks', auth, (req, res) => {
 app.get('/api/bookmarks/:id', auth, (req, res) => {
   const bm = bookmarks.find(x => x.id === parseInt(req.params.id));
   if (!bm) return res.status(404).json({ error: 'bookmark not found' });
+  if (bm.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   const note = notes.find(n => n.id === bm.noteId);
-  res.json({ ...bm, note: note ? { id: note.id, title: note.title, body: note.body } : null });
+  // only expand the note if the current caller can actually see it
+  const visible = note && (canAccessNote(note, req.userId) || note.published);
+  res.json({ ...bm, note: visible ? { id: note.id, title: note.title, body: note.body } : null });
 });
 
 // ---- contacts / address book ----
