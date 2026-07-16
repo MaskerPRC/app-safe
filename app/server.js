@@ -53,8 +53,10 @@ const apiKeys = [];      // { id, userId, name, key, createdAt }
 const webhooks = [];     // { id, userId, url, event, createdAt }
 const events = [];       // { id, ownerId, title, startsAt, attendeeIds:[], createdAt }
 const auditLog = [];     // { id, userId, action, meta, at }
+const exportJobs = [];   // { id, userId, data, createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 
+let exportSeq = 1;
 let auditSeq = 1;
 function audit(userId, action, meta) {
   auditLog.push({ id: auditSeq++, userId, action, meta: meta || {}, at: new Date().toISOString() });
@@ -1098,7 +1100,25 @@ app.get('/api/analytics', auth, (req, res) => {
 
 // ---- audit log ----
 app.get('/api/audit', auth, (req, res) => {
-  res.json(auditLog);
+  if (req.user.role === 'admin') return res.json(auditLog);
+  res.json(auditLog.filter(e => e.userId === req.userId));
+});
+
+// ---- data export ----
+app.post('/api/export', auth, (req, res) => {
+  const data = {
+    notes: notes.filter(n => n.userId === req.userId),
+    messages: messages.filter(m => m.fromId === req.userId || m.toId === req.userId),
+  };
+  const job = { id: exportSeq++, userId: req.userId, data, createdAt: new Date().toISOString() };
+  exportJobs.push(job);
+  res.status(201).json({ id: job.id, status: 'ready' });
+});
+
+app.get('/api/export/:id', auth, (req, res) => {
+  const job = exportJobs.find(e => e.id === parseInt(req.params.id));
+  if (!job) return res.status(404).json({ error: 'export not found' });
+  res.json(job);
 });
 
 // ---- calendar events ----
