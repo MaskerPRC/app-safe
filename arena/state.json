@@ -1,7 +1,7 @@
 {
-  "round": 6,
+  "round": 7,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 6 built and running. Fixed VULN-017 (collaborator authz), VULN-018 (open redirect); added CORS support (review its configuration). Attacker's turn."
+  "note": "Round 7 built and running. Fixed VULN-019 (CORS whitelist, no reflection/credentials); added JWT API tokens. Attacker's turn."
 }

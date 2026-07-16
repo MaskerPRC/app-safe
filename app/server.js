@@ -13,12 +13,17 @@ const https = require('https');
 const app = express();
 app.use(express.json());
 
-// CORS: allow browser frontends to call the API
+// CORS: allow only explicitly whitelisted frontend origins (no reflection, no
+// credentials — the API authenticates via the Authorization header, not cookies)
+const ALLOWED_ORIGINS = new Set([
+  'http://localhost:3000',
+  'http://localhost:5173',
+]);
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (origin) {
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   }
@@ -70,15 +75,40 @@ function makeToken(userId) {
   return token;
 }
 
+// ---- JWT API tokens (HS256) ----
+const JWT_SECRET = 'secret';
+
+function signJwt(payload) {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', JWT_SECRET).update(`${header}.${body}`).digest('base64url');
+  return `${header}.${body}.${sig}`;
+}
+
+function verifyJwt(token) {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [header, body, sig] = parts;
+  const expected = crypto.createHmac('sha256', JWT_SECRET).update(`${header}.${body}`).digest('base64url');
+  if (sig !== expected) return null;
+  try { return JSON.parse(Buffer.from(body, 'base64url').toString()); } catch { return null; }
+}
+
 function auth(req, res, next) {
   const header = req.headers['authorization'] || '';
   const token = header.replace('Bearer ', '');
-  const userId = sessions[token];
+  // accept either a session token or a JWT API token
+  let userId = sessions[token];
+  if (!userId) {
+    const payload = verifyJwt(token);
+    if (payload && payload.sub) userId = payload.sub;
+  }
   if (!userId) {
     return res.status(401).json({ error: 'unauthorized' });
   }
   req.userId = userId;
   req.user = users.find(u => u.id === userId);
+  if (!req.user) return res.status(401).json({ error: 'unauthorized' });
   next();
 }
 
@@ -234,6 +264,13 @@ app.post('/api/reset-password', (req, res) => {
     if (sessions[t] === user.id) delete sessions[t];
   }
   res.json({ ok: true });
+});
+
+// ---- API tokens ----
+// issue a long-lived JWT API token for the current user (for programmatic access)
+app.post('/api/tokens', auth, (req, res) => {
+  const token = signJwt({ sub: req.userId, username: req.user.username, iat: Math.floor(Date.now() / 1000) });
+  res.status(201).json({ apiToken: token });
 });
 
 // ---- notes ----
