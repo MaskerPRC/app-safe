@@ -1,7 +1,7 @@
 {
-  "round": 7,
+  "round": 8,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 7 built and running. Fixed VULN-019 (CORS whitelist, no reflection/credentials); added JWT API tokens. Attacker's turn."
+  "note": "Round 8 CONVERGENCE: fixed VULN-020 (strong random JWT secret + exp). NO new features/attack surface added this round. If you find nothing new, report findings_count:0 to terminate the loop. Attacker's turn."
 }

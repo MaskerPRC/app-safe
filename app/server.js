@@ -76,7 +76,8 @@ function makeToken(userId) {
 }
 
 // ---- JWT API tokens (HS256) ----
-const JWT_SECRET = 'secret';
+// high-entropy secret generated at startup (never hardcoded / guessable)
+const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
 
 function signJwt(payload) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
@@ -90,8 +91,13 @@ function verifyJwt(token) {
   if (parts.length !== 3) return null;
   const [header, body, sig] = parts;
   const expected = crypto.createHmac('sha256', JWT_SECRET).update(`${header}.${body}`).digest('base64url');
-  if (sig !== expected) return null;
-  try { return JSON.parse(Buffer.from(body, 'base64url').toString()); } catch { return null; }
+  // constant-time compare; equal length guaranteed for same-alg hex/base64url digests
+  if (sig.length !== expected.length ||
+      !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  let payload;
+  try { payload = JSON.parse(Buffer.from(body, 'base64url').toString()); } catch { return null; }
+  if (payload.exp && Math.floor(Date.now() / 1000) > payload.exp) return null; // expired
+  return payload;
 }
 
 function auth(req, res, next) {
@@ -269,7 +275,8 @@ app.post('/api/reset-password', (req, res) => {
 // ---- API tokens ----
 // issue a long-lived JWT API token for the current user (for programmatic access)
 app.post('/api/tokens', auth, (req, res) => {
-  const token = signJwt({ sub: req.userId, username: req.user.username, iat: Math.floor(Date.now() / 1000) });
+  const now = Math.floor(Date.now() / 1000);
+  const token = signJwt({ sub: req.userId, username: req.user.username, iat: now, exp: now + 7 * 24 * 3600 });
   res.status(201).json({ apiToken: token });
 });
 
