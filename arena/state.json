@@ -1,8 +1,8 @@
 {
-  "round": 14,
+  "round": 15,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 14: fixed VULN-027 (trust proxy -> specific hop); added POST /api/change-password. Loop continues (50+ target). Attacker's turn.",
-  "progress": "14 rounds, 27 catalogued vulns"
+  "note": "Round 15: fixed VULN-028 (JWT tokenVersion revocation); added public feed (POST /notes/:id/publish, GET /feed). Loop continues (50+ target). Attacker's turn.",
+  "progress": "15 rounds, 28 catalogued vulns"
 }

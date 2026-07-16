@@ -71,6 +71,7 @@ users.push({
   passwordHash: hashPassword('admin123'),
   role: 'admin',
   bio: 'site administrator',
+  tokenVersion: 0,
   createdAt: new Date().toISOString(),
 });
 
@@ -112,7 +113,11 @@ function auth(req, res, next) {
   let userId = sessions[token];
   if (!userId) {
     const payload = verifyJwt(token);
-    if (payload && payload.sub) userId = payload.sub;
+    if (payload && payload.sub) {
+      const u = users.find(x => x.id === payload.sub);
+      // reject JWTs whose token version is stale (e.g. issued before a password change)
+      if (u && (payload.tv || 0) === (u.tokenVersion || 0)) userId = payload.sub;
+    }
   }
   if (!userId) {
     return res.status(401).json({ error: 'unauthorized' });
@@ -250,6 +255,7 @@ app.post('/api/register', rateLimit(20), (req, res) => {
     passwordHash: hashPassword(password),
     role: 'user',
     bio: '',
+    tokenVersion: 0,
     createdAt: new Date().toISOString(),
   };
   users.push(user);
@@ -297,6 +303,7 @@ app.post('/api/reset-password', rateLimit(10), (req, res) => {
   }
   const user = users.find(u => u.id === entry.userId);
   user.passwordHash = hashPassword(newPassword);
+  user.tokenVersion = (user.tokenVersion || 0) + 1; // invalidate previously-issued JWTs
   delete resetTokens[token];
   // defense in depth: revoke all existing sessions for this account
   for (const t of Object.keys(sessions)) {
@@ -315,6 +322,7 @@ app.post('/api/change-password', rateLimit(10), auth, (req, res) => {
     return res.status(403).json({ error: 'current password incorrect' });
   }
   req.user.passwordHash = hashPassword(newPassword);
+  req.user.tokenVersion = (req.user.tokenVersion || 0) + 1; // invalidate previously-issued JWTs
   // revoke this user's session tokens
   for (const t of Object.keys(sessions)) {
     if (sessions[t] === req.userId) delete sessions[t];
@@ -326,7 +334,10 @@ app.post('/api/change-password', rateLimit(10), auth, (req, res) => {
 // issue a long-lived JWT API token for the current user (for programmatic access)
 app.post('/api/tokens', rateLimit(20), auth, (req, res) => {
   const now = Math.floor(Date.now() / 1000);
-  const token = signJwt({ sub: req.userId, username: req.user.username, iat: now, exp: now + 7 * 24 * 3600 });
+  const token = signJwt({
+    sub: req.userId, username: req.user.username, tv: req.user.tokenVersion || 0,
+    iat: now, exp: now + 7 * 24 * 3600,
+  });
   res.status(201).json({ apiToken: token });
 });
 
@@ -438,6 +449,26 @@ app.post('/api/notes/:id/collaborators', auth, (req, res) => {
   if (!note.collaborators) note.collaborators = [];
   if (!note.collaborators.includes(u.id)) note.collaborators.push(u.id);
   res.status(201).json({ note: note.id, collaborators: note.collaborators });
+});
+
+// ---- public feed ----
+// publish one of my notes to the public feed
+app.post('/api/notes/:id/publish', auth, (req, res) => {
+  const note = notes.find(n => n.id === parseInt(req.params.id));
+  if (!note) return res.status(404).json({ error: 'note not found' });
+  if (note.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  note.published = true;
+  res.json({ id: note.id, published: true });
+});
+
+// public feed of published notes
+app.get('/api/feed', (req, res) => {
+  res.json(notes.map(n => ({
+    id: n.id,
+    title: n.title,
+    body: n.body,
+    author: (users.find(u => u.id === n.userId) || {}).username,
+  })));
 });
 
 // ---- comments ----
