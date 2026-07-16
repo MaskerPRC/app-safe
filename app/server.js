@@ -909,6 +909,16 @@ app.get('/api/teams/:id/notes', auth, (req, res) => {
   res.json(teamNotes);
 });
 
+app.post('/api/teams/:id/transfer-ownership', auth, (req, res) => {
+  const team = teams.find(t => t.id === parseInt(req.params.id));
+  if (!team) return res.status(404).json({ error: 'team not found' });
+  if (!team.memberIds.includes(req.userId)) return res.status(403).json({ error: 'forbidden' });
+  const { userId } = req.body || {};
+  if (!team.memberIds.includes(userId)) return res.status(400).json({ error: 'not a member' });
+  team.ownerId = userId;
+  res.json({ team: team.id, ownerId: team.ownerId });
+});
+
 // ---- direct messages ----
 app.post('/api/messages', auth, (req, res) => {
   const { toUsername, body } = req.body || {};
@@ -1174,7 +1184,7 @@ app.get('/api/notifications/:id/html', auth, (req, res) => {
   if (!n) return res.status(404).send('not found');
   if (n.userId !== req.userId) return res.status(403).send('forbidden');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.send(`<!doctype html><html><body><div class="notification">${n.text}</div></body></html>`);
+  res.send(`<!doctype html><html><body><div class="notification">${htmlEscape(n.text)}</div></body></html>`);
 });
 
 app.post('/api/notifications/:id/read', auth, (req, res) => {

@@ -1,8 +1,8 @@
 {
-  "round": 41,
+  "round": 42,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 41: fixed VULN-057 (contacts CSV neutralized); added notification HTML view. Loop continues (50+ target). Attacker's turn.",
-  "progress": "41 rounds, 57 catalogued vulns"
+  "note": "Round 42: fixed VULN-058 (notification HTML escape); added team ownership transfer. Loop continues (50+ target). Attacker's turn.",
+  "progress": "42 rounds, 58 catalogued vulns"
 }
