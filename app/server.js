@@ -54,7 +54,10 @@ const webhooks = [];     // { id, userId, url, event, createdAt }
 const events = [];       // { id, ownerId, title, startsAt, attendeeIds:[], createdAt }
 const auditLog = [];     // { id, userId, action, meta, at }
 const exportJobs = [];   // { id, userId, data, createdAt }
+const contacts = [];     // { id, userId, name, email, phone, createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
+
+let contactSeq = 1;
 
 let exportSeq = 1;
 let auditSeq = 1;
@@ -634,9 +637,17 @@ app.get('/api/notes/:id/comments', auth, (req, res) => {
   res.json(comments.filter(c => c.noteId === note.id));
 });
 
+// only the comment's author, or the owner of the note it's on, may edit/delete it
+function canModerateComment(c, userId) {
+  if (c.userId === userId) return true;
+  const note = notes.find(n => n.id === c.noteId);
+  return note && note.userId === userId;
+}
+
 app.put('/api/comments/:id', auth, (req, res) => {
   const c = comments.find(x => x.id === parseInt(req.params.id));
   if (!c) return res.status(404).json({ error: 'comment not found' });
+  if (!canModerateComment(c, req.userId)) return res.status(403).json({ error: 'forbidden' });
   const { body } = req.body || {};
   if (body !== undefined) c.body = body;
   res.json(c);
@@ -645,6 +656,7 @@ app.put('/api/comments/:id', auth, (req, res) => {
 app.delete('/api/comments/:id', auth, (req, res) => {
   const c = comments.find(x => x.id === parseInt(req.params.id));
   if (!c) return res.status(404).json({ error: 'comment not found' });
+  if (!canModerateComment(c, req.userId)) return res.status(403).json({ error: 'forbidden' });
   comments.splice(comments.indexOf(c), 1);
   res.json({ ok: true });
 });
@@ -1117,6 +1129,23 @@ app.get('/api/analytics', auth, (req, res) => {
 app.get('/api/audit', auth, (req, res) => {
   if (req.user.role === 'admin') return res.json(auditLog);
   res.json(auditLog.filter(e => e.userId === req.userId));
+});
+
+// ---- contacts / address book ----
+app.post('/api/contacts', auth, (req, res) => {
+  const contact = { id: contactSeq++, userId: req.userId, ...req.body, createdAt: new Date().toISOString() };
+  contacts.push(contact);
+  res.status(201).json(contact);
+});
+
+app.get('/api/contacts', auth, (req, res) => {
+  res.json(contacts.filter(c => c.userId === req.userId));
+});
+
+app.get('/api/contacts/:id', auth, (req, res) => {
+  const c = contacts.find(x => x.id === parseInt(req.params.id));
+  if (!c) return res.status(404).json({ error: 'contact not found' });
+  res.json(c);
 });
 
 // ---- data export ----
