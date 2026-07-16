@@ -410,6 +410,20 @@ app.post('/api/notes/:id/copy', auth, (req, res) => {
   res.status(201).json(copy);
 });
 
+// render a note as a printable HTML page
+app.get('/api/notes/:id/render', auth, (req, res) => {
+  const note = notes.find(n => n.id === parseInt(req.params.id));
+  if (!note) return res.status(404).send('not found');
+  if (!canAccessNote(note, req.userId) && !note.published) return res.status(403).send('forbidden');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!doctype html>
+<html><head><title>${htmlEscape(note.title)}</title></head>
+<body>
+  <h1>${htmlEscape(note.title)}</h1>
+  <div class="note-body">${note.body}</div>
+</body></html>`);
+});
+
 app.get('/api/notes/:id', auth, (req, res) => {
   const note = notes.find(n => n.id === parseInt(req.params.id));
   if (!note) return res.status(404).json({ error: 'note not found' });
@@ -671,14 +685,13 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
-// diagnostics for troubleshooting
-app.get('/api/debug/config', (req, res) => {
+// diagnostics for troubleshooting (admin only; never returns secret material)
+app.get('/api/debug/config', auth, requireAdmin, (req, res) => {
   res.json({
     node: process.version,
     uptimeSeconds: Math.floor(process.uptime()),
     users: users.length,
     notes: notes.length,
-    jwtSecret: JWT_SECRET,
   });
 });
 

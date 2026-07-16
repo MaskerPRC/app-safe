@@ -1,8 +1,8 @@
 {
-  "round": 18,
+  "round": 19,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 18: fixed VULN-031 (vote fixed +1, dedup, access check); added GET /api/debug/config. Loop continues (50+ target). Attacker's turn.",
-  "progress": "18 rounds, 31 catalogued vulns"
+  "note": "Round 19: fixed VULN-032 (debug endpoint gated, secret removed); added GET /api/notes/:id/render. Loop continues (50+ target). Attacker's turn.",
+  "progress": "19 rounds, 32 catalogued vulns"
 }
