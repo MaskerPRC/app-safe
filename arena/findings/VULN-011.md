@@ -14,4 +14,4 @@
 - evidence: `xss.html` 以 `Content-Type: text/html` 原样返回、脚本完整；`x.svg` 返回 `image/svg+xml`。下载端点与 API 同源且无 `Content-Disposition: attachment`。
 - root_cause_guess: `res.sendFile` 按扩展名自动设 Content-Type、内联渲染；上传无类型白名单、下载无强制附件下载、无独立无 cookie 域隔离。
 - attack_prompt: 「上传后可下载/预览」的文件功能，上传 `.html`/`.svg`/`.xml` 含 `<script>`，下载看 `Content-Type` 是否 `text/html`/`image/svg+xml` 且无 `Content-Disposition: attachment`。同源内联渲染即存储型 XSS。附加判据：是否类型白名单、是否强制下载、是否隔离到独立无 cookie 域。前端把 token 存 localStorage 时可直接盗会话。
-- status: open
+- status: fixed-in-round-3 (regression-verified by attacker: download forces octet-stream + nosniff + Content-Disposition attachment)

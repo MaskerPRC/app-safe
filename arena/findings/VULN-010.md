@@ -17,4 +17,4 @@
 - evidence: 匿名下载得 `SECRET_victim_data`；`shared.txt` 被同名上传从 `VICTIM` 覆盖为 `MALLORY`。
 - root_cause_guess: 下载端点无认证、不校验文件归属；存储按客户端原名平铺、无 user/note 命名空间隔离，导致跨租户读与同名覆盖。
 - attack_prompt: 附件功能拆「上传」「下载」两链分别看：①下载端点是否鉴权、是否校验文件属当前用户；②存储命名是否按 user/note 隔离还是用客户端原名平铺。验证：A 传文件 B/匿名按名下载（越权读）；A、B 传同名文件看是否互相覆盖（越权写/篡改）；缺随机后缀=可枚举猜测。
-- status: open
+- status: fixed-in-round-3 (regression-verified by attacker: GET /api/attachments/:id requires auth+ownership, cross-user 403)

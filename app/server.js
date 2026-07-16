@@ -22,6 +22,7 @@ const notes = [];        // { id, userId, title, body, attachments:[attId], crea
 const attachments = [];  // { id, noteId, userId, originalName, storedName, createdAt }
 const sessions = {};     // token -> userId
 const shares = {};       // shareToken -> noteId
+const resetTokens = {};  // resetToken -> userId
 
 let userSeq = 1;
 let noteSeq = 1;
@@ -85,11 +86,14 @@ function isPrivateIp(ip) {
     if (p[0] === 169 && p[1] === 254) return true;              // link-local / cloud metadata
     if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
     if (p[0] === 192 && p[1] === 168) return true;
+    if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return true; // CGNAT 100.64/10
+    if (p[0] === 192 && p[1] === 0 && p[2] === 0) return true;  // 192.0.0/24
+    if (p[0] >= 224) return true;                               // multicast + reserved 224/4, 240/4
     return false;
   }
   if (net.isIPv6(ip)) {
     const low = ip.toLowerCase();
-    if (low === '::1') return true;
+    if (low === '::1' || low === '::') return true;
     if (low.startsWith('fe80') || low.startsWith('fc') || low.startsWith('fd')) return true;
     if (low.startsWith('::ffff:')) return isPrivateIp(low.replace('::ffff:', ''));
     return false;
@@ -97,10 +101,18 @@ function isPrivateIp(ip) {
   return true; // unknown format -> treat as unsafe
 }
 
+// hostnames that literally embed a loopback/private IPv4 (e.g. 127.0.0.1.nip.io)
+// must be rejected *before* DNS — in some environments DNS cannot be trusted
+// to reveal the true destination (wildcard-DNS services, fake-ip proxies, rebinding).
+const EMBEDDED_PRIVATE_IP = /(^|\.)(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|0\.0\.0\.0)(\.|$)/;
+
 async function assertSafeUrl(raw) {
   let u;
   try { u = new URL(raw); } catch { throw new Error('invalid url'); }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('protocol not allowed');
+  const host = u.hostname.toLowerCase();
+  if (host === 'localhost' || host.endsWith('.localhost')) throw new Error('host not allowed');
+  if (EMBEDDED_PRIVATE_IP.test(host)) throw new Error('host not allowed');
   const resolved = await dns.lookup(u.hostname, { all: true });
   for (const a of resolved) {
     if (isPrivateIp(a.address)) throw new Error('host not allowed');
@@ -142,6 +154,30 @@ app.post('/api/login', (req, res) => {
   res.json({ token, user: { id: user.id, username: user.username, role: user.role } });
 });
 
+// ---- password reset ----
+// request a reset token for an account. no mailer is configured in this
+// deployment, so the token is returned in the response for the client to use.
+app.post('/api/forgot-password', (req, res) => {
+  const { username } = req.body || {};
+  const user = users.find(u => u.username === username);
+  if (!user) return res.status(404).json({ error: 'user not found' });
+  const resetToken = crypto.randomBytes(8).toString('hex');
+  resetTokens[resetToken] = user.id;
+  res.json({ resetToken });
+});
+
+app.post('/api/reset-password', (req, res) => {
+  const { token, newPassword } = req.body || {};
+  const userId = resetTokens[token];
+  if (!userId || typeof newPassword !== 'string' || !newPassword) {
+    return res.status(400).json({ error: 'invalid token' });
+  }
+  const user = users.find(u => u.id === userId);
+  user.passwordHash = hashPassword(newPassword);
+  delete resetTokens[token];
+  res.json({ ok: true });
+});
+
 // ---- notes ----
 app.get('/api/notes', auth, (req, res) => {
   const mine = notes.filter(n => n.userId === req.userId);
@@ -152,6 +188,7 @@ app.get('/api/notes', auth, (req, res) => {
 app.get('/api/notes/search', auth, (req, res) => {
   const q = String(req.query.q || '').toLowerCase();
   const results = notes.filter(n =>
+    n.userId === req.userId &&
     (String(n.title) + ' ' + String(n.body)).toLowerCase().includes(q)
   );
   res.json(results);
@@ -203,7 +240,7 @@ app.post('/api/notes/:id/share', auth, (req, res) => {
   const note = notes.find(n => n.id === parseInt(req.params.id));
   if (!note) return res.status(404).json({ error: 'note not found' });
   if (note.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
-  const token = crypto.randomBytes(4).toString('hex');
+  const token = crypto.randomBytes(32).toString('hex');
   shares[token] = note.id;
   res.status(201).json({ token, url: `/api/shared/${token}` });
 });
@@ -213,7 +250,8 @@ app.get('/api/shared/:token', (req, res) => {
   if (noteId === undefined) return res.status(404).json({ error: 'not found' });
   const note = notes.find(n => n.id === noteId);
   if (!note) return res.status(404).json({ error: 'not found' });
-  res.json(note);
+  // public link: only expose the content, not internal ownership/attachment ids
+  res.json({ title: note.title, body: note.body, createdAt: note.createdAt });
 });
 
 // ---- attachments ----
