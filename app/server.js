@@ -55,9 +55,11 @@ const events = [];       // { id, ownerId, title, startsAt, attendeeIds:[], crea
 const auditLog = [];     // { id, userId, action, meta, at }
 const exportJobs = [];   // { id, userId, data, createdAt }
 const contacts = [];     // { id, userId, name, email, phone, createdAt }
+const notifications = []; // { id, userId, type, text, read, createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 
 let contactSeq = 1;
+let notifSeq = 1;
 
 let exportSeq = 1;
 let auditSeq = 1;
@@ -904,6 +906,14 @@ app.post('/api/messages', auth, (req, res) => {
     createdAt: new Date().toISOString(),
   };
   messages.push(msg);
+  notifications.push({
+    id: notifSeq++,
+    userId: to.id,
+    type: 'message',
+    text: `New message from ${req.user.username}: ${msg.body.slice(0, 40)}`,
+    read: false,
+    createdAt: new Date().toISOString(),
+  });
   res.status(201).json(msg);
 });
 
@@ -1131,6 +1141,25 @@ app.get('/api/audit', auth, (req, res) => {
   res.json(auditLog.filter(e => e.userId === req.userId));
 });
 
+// ---- notifications ----
+app.get('/api/notifications', auth, (req, res) => {
+  res.json(notifications.filter(n => n.userId === req.userId));
+});
+
+app.get('/api/notifications/:id', auth, (req, res) => {
+  const n = notifications.find(x => x.id === parseInt(req.params.id));
+  if (!n) return res.status(404).json({ error: 'notification not found' });
+  res.json(n);
+});
+
+app.post('/api/notifications/:id/read', auth, (req, res) => {
+  const n = notifications.find(x => x.id === parseInt(req.params.id));
+  if (!n) return res.status(404).json({ error: 'notification not found' });
+  if (n.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  n.read = true;
+  res.json(n);
+});
+
 // ---- contacts / address book ----
 app.post('/api/contacts', auth, (req, res) => {
   const contact = { id: contactSeq++, userId: req.userId, ...req.body, createdAt: new Date().toISOString() };
@@ -1145,6 +1174,7 @@ app.get('/api/contacts', auth, (req, res) => {
 app.get('/api/contacts/:id', auth, (req, res) => {
   const c = contacts.find(x => x.id === parseInt(req.params.id));
   if (!c) return res.status(404).json({ error: 'contact not found' });
+  if (c.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   res.json(c);
 });
 
