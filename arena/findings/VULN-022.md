@@ -14,4 +14,4 @@
 - evidence: 非所有者 mallory 读到 victim 私密评论（含评论者 userId），并成功注入评论；`<script>` 原样存储回显；不存在 note→404（存在性枚举）。作者不可伪造（userId/id 请求体被忽略，强制为调用者）。
 - root_cause_guess: 评论子端点只按 `:id` 取/写数据，未复用 `GET /api/notes/:id` 的「所有者或协作者」访问判定。
 - attack_prompt: 资源新增「子资源」端点（comments/replies/attachments/history/reactions/`:id/xxx`）时单独验证子资源是否复用父资源访问控制。测法：A 建私有父资源+子资源，B（无关账号）对同一父 id 打 GET/POST 子资源。父资源 403 而子资源 200 的不一致即命中；读通=泄露、写通=注入（并查正文是否原样存储 → 存储型 XSS 投递）。
-- status: open
+- status: fixed-in-round-10 (regression-verified by attacker: non-owner GET/POST comments on others' notes -> 403)

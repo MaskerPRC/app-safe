@@ -1,7 +1,7 @@
 {
-  "round": 10,
+  "round": 11,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 10: fixed VULN-022 (comment authz) + VULN-023 (CSV formula injection); added GET /api/users/:id/card (HTML profile). Loop continues (50+ target), do not terminate on 0. Attacker's turn."
+  "note": "Round 11: fixed VULN-024 (card XSS escape + username charset); added avatar-by-URL (PUT /api/users/me/avatar). Loop continues (50+ target). Attacker's turn."
 }

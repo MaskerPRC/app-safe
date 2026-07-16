@@ -135,6 +135,11 @@ function canAccessNote(note, userId) {
   return note.userId === userId || (note.collaborators || []).includes(userId);
 }
 
+function htmlEscape(s) {
+  return String(s).replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 // ---- basic fixed-window rate limiting (defense-in-depth for auth endpoints) ----
 const rlBuckets = new Map(); // key -> { count, resetAt }
 function rateLimit(maxPerMin) {
@@ -229,6 +234,9 @@ app.post('/api/register', rateLimit(20), (req, res) => {
   const { username, password } = req.body || {};
   if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
     return res.status(400).json({ error: 'username and password required' });
+  }
+  if (!/^[A-Za-z0-9_.-]{1,32}$/.test(username)) {
+    return res.status(400).json({ error: 'username must be 1-32 chars: letters, digits, _ . -' });
   }
   if (users.find(u => u.username === username)) {
     return res.status(409).json({ error: 'username already taken' });
@@ -515,12 +523,32 @@ app.get('/api/users/:id/card', (req, res) => {
   if (!user) return res.status(404).send('not found');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(`<!doctype html>
-<html><head><title>${user.username}</title></head>
+<html><head><title>${htmlEscape(user.username)}</title></head>
 <body>
-  <h1>${user.username}</h1>
-  <div class="bio">${user.bio}</div>
-  <small>joined ${user.createdAt}</small>
+  <h1>${htmlEscape(user.username)}</h1>
+  <div class="bio">${htmlEscape(user.bio)}</div>
+  <small>joined ${htmlEscape(user.createdAt)}</small>
 </body></html>`);
+});
+
+// set my avatar by fetching a remote image URL
+app.put('/api/users/me/avatar', auth, async (req, res) => {
+  const { url } = req.body || {};
+  if (!url) return res.status(400).json({ error: 'url required' });
+  try {
+    const r = await fetch(url);
+    const text = await r.text();
+    req.user.avatarData = text.slice(0, 500);
+    res.json({ ok: true, bytes: text.length });
+  } catch (e) {
+    res.status(400).json({ error: 'failed to fetch avatar' });
+  }
+});
+
+app.get('/api/users/:id/avatar', auth, (req, res) => {
+  const user = users.find(u => u.id === parseInt(req.params.id));
+  if (!user) return res.status(404).json({ error: 'user not found' });
+  res.json({ avatar: user.avatarData || null });
 });
 
 // ---- admin ----
