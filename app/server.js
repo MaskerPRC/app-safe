@@ -62,10 +62,12 @@ const cards = [];        // { id, userId, brand, number, expMonth, expYear, crea
 const invoices = [];     // { id, userId, amount, description, createdAt }
 const media = [];        // { id, userId, filename, contentType, content, createdAt }
 const docs = [];         // { id, userId, title, body, shares:[{userId,permission}], createdAt }
+const drafts = [];       // { id, userId, content, createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 
 let mediaSeq = 1;
 let docSeq = 1;
+let draftSeq = 1;
 
 let contactSeq = 1;
 let notifSeq = 1;
@@ -1242,6 +1244,24 @@ app.post('/api/notifications/:id/read', auth, (req, res) => {
   res.json(n);
 });
 
+// ---- drafts ----
+app.post('/api/drafts', auth, (req, res) => {
+  const { content } = req.body || {};
+  const d = { id: draftSeq++, userId: req.userId, content: content || '', createdAt: new Date().toISOString() };
+  drafts.push(d);
+  res.status(201).json(d);
+});
+
+app.get('/api/drafts', auth, (req, res) => {
+  res.json(drafts.filter(x => x.userId === req.userId));
+});
+
+app.get('/api/drafts/:id', auth, (req, res) => {
+  const d = drafts.find(x => x.id === parseInt(req.params.id));
+  if (!d) return res.status(404).json({ error: 'draft not found' });
+  res.json(d);
+});
+
 // ---- collaborative docs (view / edit sharing) ----
 function docPermission(doc, userId) {
   if (doc.userId === userId) return 'owner';
@@ -1278,7 +1298,8 @@ app.get('/api/docs/:id', auth, (req, res) => {
 app.put('/api/docs/:id', auth, (req, res) => {
   const d = docs.find(x => x.id === parseInt(req.params.id));
   if (!d) return res.status(404).json({ error: 'doc not found' });
-  if (!docPermission(d, req.userId)) return res.status(403).json({ error: 'forbidden' });
+  const perm = docPermission(d, req.userId);
+  if (perm !== 'owner' && perm !== 'edit') return res.status(403).json({ error: 'forbidden' });
   const { title, body } = req.body || {};
   if (title !== undefined) d.title = title;
   if (body !== undefined) d.body = body;

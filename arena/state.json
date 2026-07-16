@@ -1,8 +1,8 @@
 {
-  "round": 48,
+  "round": 49,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 48: fixed VULN-064 (media safe headers); added collaborative docs (view/edit sharing). Loop continues (50+ target). Attacker's turn.",
-  "progress": "48 rounds, 64 catalogued vulns"
+  "note": "Round 49: fixed VULN-065 (doc edit-permission); added drafts. Next round (50) is CONVERGENCE (fix only, no new surface). Attacker's turn.",
+  "progress": "49 rounds, 65 catalogued vulns"
 }
