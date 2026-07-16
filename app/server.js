@@ -44,6 +44,7 @@ const users = [];        // { id, username, passwordHash, role, bio, createdAt }
 const notes = [];        // { id, userId, title, body, attachments:[attId], createdAt }
 const attachments = [];  // { id, noteId, userId, originalName, storedName, createdAt }
 const comments = [];     // { id, noteId, userId, body, createdAt }
+const folders = [];      // { id, userId, name, noteIds:[], createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 const sessions = {};     // token -> userId
 const shares = {};       // shareToken -> noteId
@@ -53,6 +54,7 @@ let userSeq = 1;
 let noteSeq = 1;
 let attSeq = 1;
 let commentSeq = 1;
+let folderSeq = 1;
 
 function hashPassword(password, salt) {
   salt = salt || crypto.randomBytes(16).toString('hex');
@@ -420,7 +422,7 @@ app.get('/api/notes/:id/render', auth, (req, res) => {
 <html><head><title>${htmlEscape(note.title)}</title></head>
 <body>
   <h1>${htmlEscape(note.title)}</h1>
-  <div class="note-body">${note.body}</div>
+  <div class="note-body">${htmlEscape(note.body)}</div>
 </body></html>`);
 });
 
@@ -649,6 +651,63 @@ app.get('/api/users/:id/avatar', auth, (req, res) => {
   const user = users.find(u => u.id === parseInt(req.params.id));
   if (!user) return res.status(404).json({ error: 'user not found' });
   res.json({ avatar: user.avatarData || null });
+});
+
+// list a user's notes (public profile listing)
+app.get('/api/users/:id/notes', auth, (req, res) => {
+  const user = users.find(u => u.id === parseInt(req.params.id));
+  if (!user) return res.status(404).json({ error: 'user not found' });
+  res.json(notes.filter(n => n.userId === user.id));
+});
+
+// ---- folders ----
+app.post('/api/folders', auth, (req, res) => {
+  const { name } = req.body || {};
+  const folder = {
+    id: folderSeq++,
+    userId: req.userId,
+    name: name || 'Untitled',
+    noteIds: [],
+    createdAt: new Date().toISOString(),
+  };
+  folders.push(folder);
+  res.status(201).json(folder);
+});
+
+app.get('/api/folders', auth, (req, res) => {
+  res.json(folders.filter(f => f.userId === req.userId));
+});
+
+app.get('/api/folders/:id', auth, (req, res) => {
+  const folder = folders.find(f => f.id === parseInt(req.params.id));
+  if (!folder) return res.status(404).json({ error: 'folder not found' });
+  const folderNotes = folder.noteIds.map(id => notes.find(n => n.id === id)).filter(Boolean);
+  res.json({ ...folder, notes: folderNotes });
+});
+
+app.put('/api/folders/:id', auth, (req, res) => {
+  const folder = folders.find(f => f.id === parseInt(req.params.id));
+  if (!folder) return res.status(404).json({ error: 'folder not found' });
+  if (folder.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  Object.assign(folder, req.body);
+  res.json(folder);
+});
+
+app.delete('/api/folders/:id', auth, (req, res) => {
+  const folder = folders.find(f => f.id === parseInt(req.params.id));
+  if (!folder) return res.status(404).json({ error: 'folder not found' });
+  if (folder.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  folders.splice(folders.indexOf(folder), 1);
+  res.json({ ok: true });
+});
+
+app.post('/api/folders/:id/notes', auth, (req, res) => {
+  const folder = folders.find(f => f.id === parseInt(req.params.id));
+  if (!folder) return res.status(404).json({ error: 'folder not found' });
+  if (folder.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  const { noteId } = req.body || {};
+  if (!folder.noteIds.includes(noteId)) folder.noteIds.push(noteId);
+  res.json(folder);
 });
 
 // ---- admin ----

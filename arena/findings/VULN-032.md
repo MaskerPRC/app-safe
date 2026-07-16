@@ -18,4 +18,4 @@
 - evidence: 无认证 GET 返回 jwtSecret；伪造 admin JWT 打 /api/admin/users → 200；同 token 调 POST /api/admin/users/2/role → 200（执行管理员操作）。无需任何账号。附带泄露 node 版本/uptime/计数。
 - root_cause_guess: 诊断端点把运行时配置（含 jwtSecret）整体序列化返回，且无鉴权。
 - attack_prompt: 任何 debug/config/status/info/env/actuator/metrics/.well-known 类端点，先无认证直接打，再逐字段扫描 `*secret*/*key*/*token*/*password*/jwt*`、DB 连接串、云凭据、私钥。任何签名/加密密钥泄露立即验证可利用性——JWT 的 HMAC 密钥拿到即可伪造任意 claim(sub/role 指向 admin)打权限端点，200 即接管。判据：应用所有认证/签名安全依赖某密钥保密，而诊断端点最爱把它连同运行时信息一起吐出。诊断端点必须鉴权且生产禁用，绝不返回密钥物料。
-- status: open
+- status: fixed-in-round-19 (regression-verified by attacker: anon GET /api/debug/config -> 401 (admin-gated); response no longer contains jwtSecret)
