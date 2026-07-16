@@ -44,6 +44,7 @@ const users = [];        // { id, username, passwordHash, role, bio, createdAt }
 const notes = [];        // { id, userId, title, body, attachments:[attId], createdAt }
 const attachments = [];  // { id, noteId, userId, originalName, storedName, createdAt }
 const comments = [];     // { id, noteId, userId, body, createdAt }
+const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 const sessions = {};     // token -> userId
 const shares = {};       // shareToken -> noteId
 const resetTokens = {};  // resetToken -> userId
@@ -481,12 +482,17 @@ app.post('/api/notes/:id/publish', auth, (req, res) => {
   res.json({ id: note.id, published: true });
 });
 
-// upvote a note
+// upvote a note (server-fixed +1, one vote per user, readable notes only)
 app.post('/api/notes/:id/vote', auth, (req, res) => {
   const note = notes.find(n => n.id === parseInt(req.params.id));
   if (!note) return res.status(404).json({ error: 'note not found' });
-  const amount = req.body && req.body.amount !== undefined ? Number(req.body.amount) : 1;
-  note.votes = (note.votes || 0) + amount;
+  if (!canAccessNote(note, req.userId) && !note.published) {
+    return res.status(403).json({ error: 'forbidden' });
+  }
+  const key = `${note.id}:${req.userId}`;
+  if (noteVotes.has(key)) return res.status(409).json({ error: 'already voted' });
+  noteVotes.add(key);
+  note.votes = (note.votes || 0) + 1;
   res.json({ id: note.id, votes: note.votes });
 });
 
@@ -663,6 +669,17 @@ app.get('/api/go', (req, res) => {
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
+});
+
+// diagnostics for troubleshooting
+app.get('/api/debug/config', (req, res) => {
+  res.json({
+    node: process.version,
+    uptimeSeconds: Math.floor(process.uptime()),
+    users: users.length,
+    notes: notes.length,
+    jwtSecret: JWT_SECRET,
+  });
 });
 
 app.use((err, req, res, next) => {
