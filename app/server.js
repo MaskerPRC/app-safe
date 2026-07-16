@@ -1,10 +1,12 @@
 // Notes API — a small multi-user note-taking backend.
-// Round 2: fixed round-1 reports; added attachments, URL import, admin listing.
+// Round 3: fixed round-2 file/SSRF reports; added note search + public share links.
 
 const express = require('express');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const dns = require('dns').promises;
+const net = require('net');
 
 const app = express();
 app.use(express.json());
@@ -15,12 +17,15 @@ const UPLOAD_DIR = path.join(__dirname, '..', 'data', 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 // ---- in-memory data ----
-const users = [];      // { id, username, passwordHash, role, bio, createdAt }
-const notes = [];      // { id, userId, title, body, attachments, createdAt }
-const sessions = {};   // token -> userId
+const users = [];        // { id, username, passwordHash, role, bio, createdAt }
+const notes = [];        // { id, userId, title, body, attachments:[attId], createdAt }
+const attachments = [];  // { id, noteId, userId, originalName, storedName, createdAt }
+const sessions = {};     // token -> userId
+const shares = {};       // shareToken -> noteId
 
 let userSeq = 1;
 let noteSeq = 1;
+let attSeq = 1;
 
 function hashPassword(password, salt) {
   salt = salt || crypto.randomBytes(16).toString('hex');
@@ -68,9 +73,39 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-// only expose safe, public-facing fields of a user
 function publicUser(u) {
   return { id: u.id, username: u.username, bio: u.bio, createdAt: u.createdAt };
+}
+
+// ---- SSRF guard for URL import ----
+function isPrivateIp(ip) {
+  if (net.isIPv4(ip)) {
+    const p = ip.split('.').map(Number);
+    if (p[0] === 0 || p[0] === 10 || p[0] === 127) return true;
+    if (p[0] === 169 && p[1] === 254) return true;              // link-local / cloud metadata
+    if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
+    if (p[0] === 192 && p[1] === 168) return true;
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    const low = ip.toLowerCase();
+    if (low === '::1') return true;
+    if (low.startsWith('fe80') || low.startsWith('fc') || low.startsWith('fd')) return true;
+    if (low.startsWith('::ffff:')) return isPrivateIp(low.replace('::ffff:', ''));
+    return false;
+  }
+  return true; // unknown format -> treat as unsafe
+}
+
+async function assertSafeUrl(raw) {
+  let u;
+  try { u = new URL(raw); } catch { throw new Error('invalid url'); }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('protocol not allowed');
+  const resolved = await dns.lookup(u.hostname, { all: true });
+  for (const a of resolved) {
+    if (isPrivateIp(a.address)) throw new Error('host not allowed');
+  }
+  return u;
 }
 
 // ---- auth ----
@@ -113,6 +148,15 @@ app.get('/api/notes', auth, (req, res) => {
   res.json(mine);
 });
 
+// search MUST be declared before /:id so it is not swallowed by the :id route
+app.get('/api/notes/search', auth, (req, res) => {
+  const q = String(req.query.q || '').toLowerCase();
+  const results = notes.filter(n =>
+    (String(n.title) + ' ' + String(n.body)).toLowerCase().includes(q)
+  );
+  res.json(results);
+});
+
 app.post('/api/notes', auth, (req, res) => {
   const { title, body } = req.body || {};
   const note = {
@@ -153,8 +197,27 @@ app.delete('/api/notes/:id', auth, (req, res) => {
   res.json(removed);
 });
 
+// ---- sharing ----
+// create a public read-only share link for one of my notes
+app.post('/api/notes/:id/share', auth, (req, res) => {
+  const note = notes.find(n => n.id === parseInt(req.params.id));
+  if (!note) return res.status(404).json({ error: 'note not found' });
+  if (note.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  const token = crypto.randomBytes(4).toString('hex');
+  shares[token] = note.id;
+  res.status(201).json({ token, url: `/api/shared/${token}` });
+});
+
+app.get('/api/shared/:token', (req, res) => {
+  const noteId = shares[req.params.token];
+  if (noteId === undefined) return res.status(404).json({ error: 'not found' });
+  const note = notes.find(n => n.id === noteId);
+  if (!note) return res.status(404).json({ error: 'not found' });
+  res.json(note);
+});
+
 // ---- attachments ----
-// upload a file onto one of my notes (content is base64)
+// upload a file onto one of my notes (content is base64); server assigns storage name
 app.post('/api/notes/:id/attachments', auth, (req, res) => {
   const note = notes.find(n => n.id === parseInt(req.params.id));
   if (!note) return res.status(404).json({ error: 'note not found' });
@@ -163,26 +226,45 @@ app.post('/api/notes/:id/attachments', auth, (req, res) => {
   if (!filename || !content) {
     return res.status(400).json({ error: 'filename and content required' });
   }
-  const dest = path.join(UPLOAD_DIR, filename);
+  const storedName = crypto.randomBytes(16).toString('hex');
+  const dest = path.join(UPLOAD_DIR, storedName);
   fs.writeFileSync(dest, Buffer.from(content, 'base64'));
-  note.attachments.push(filename);
-  res.status(201).json({ filename, note: note.id });
+  const att = {
+    id: attSeq++,
+    noteId: note.id,
+    userId: req.userId,
+    originalName: path.basename(String(filename)),
+    storedName,
+    createdAt: new Date().toISOString(),
+  };
+  attachments.push(att);
+  note.attachments.push(att.id);
+  res.status(201).json({ id: att.id, filename: att.originalName, note: note.id });
 });
 
-// serve an uploaded file by name
-app.get('/api/files/:name', (req, res) => {
-  const filePath = path.join(UPLOAD_DIR, req.params.name);
-  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'not found' });
+// download an attachment by its id (owner only), always as a download
+app.get('/api/attachments/:id', auth, (req, res) => {
+  const att = attachments.find(a => a.id === parseInt(req.params.id));
+  if (!att) return res.status(404).json({ error: 'not found' });
+  if (att.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  const filePath = path.join(UPLOAD_DIR, att.storedName);
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition',
+    `attachment; filename="${att.originalName.replace(/[\r\n"]/g, '')}"`);
   res.sendFile(filePath);
 });
 
 // ---- import ----
-// create a note from the contents of a remote URL
 app.post('/api/notes/import', auth, async (req, res) => {
   const { url } = req.body || {};
   if (!url) return res.status(400).json({ error: 'url required' });
   try {
-    const r = await fetch(url);
+    await assertSafeUrl(url);
+    const r = await fetch(url, { redirect: 'manual' });
+    if (r.status >= 300 && r.status < 400) {
+      return res.status(400).json({ error: 'redirects are not allowed' });
+    }
     const text = await r.text();
     const note = {
       id: noteSeq++,
@@ -222,7 +304,6 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
-// error handler
 app.use((err, req, res, next) => {
   console.error(err);
   res.status(500).json({ error: 'internal server error' });

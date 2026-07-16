@@ -1,7 +1,7 @@
 {
-  "round": 2,
+  "round": 3,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 2 built and running. Fixed 6 round-1 findings; added attachments/file-download, URL import, admin listing. Attacker's turn."
+  "note": "Round 3 built and running. Fixed VULN-007~011 (file traversal read/write, SSRF, attachment authz, XSS); added notes search + public share links. Attacker's turn."
 }
