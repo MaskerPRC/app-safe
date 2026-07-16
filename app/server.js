@@ -393,6 +393,10 @@ app.post('/api/notes', auth, (req, res) => {
 app.post('/api/notes/:id/copy', auth, (req, res) => {
   const src = notes.find(n => n.id === parseInt(req.params.id));
   if (!src) return res.status(404).json({ error: 'note not found' });
+  // may only copy a note you are allowed to read
+  if (!canAccessNote(src, req.userId) && !src.published) {
+    return res.status(403).json({ error: 'forbidden' });
+  }
   const copy = {
     id: noteSeq++,
     userId: req.userId,
@@ -475,6 +479,15 @@ app.post('/api/notes/:id/publish', auth, (req, res) => {
   if (note.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   note.published = true;
   res.json({ id: note.id, published: true });
+});
+
+// upvote a note
+app.post('/api/notes/:id/vote', auth, (req, res) => {
+  const note = notes.find(n => n.id === parseInt(req.params.id));
+  if (!note) return res.status(404).json({ error: 'note not found' });
+  const amount = req.body && req.body.amount !== undefined ? Number(req.body.amount) : 1;
+  note.votes = (note.votes || 0) + amount;
+  res.json({ id: note.id, votes: note.votes });
 });
 
 // public feed of published notes
