@@ -49,6 +49,7 @@ const teams = [];        // { id, name, ownerId, memberIds:[], noteIds:[], creat
 const messages = [];     // { id, fromId, toId, body, createdAt }
 const projects = [];     // { id, name, ownerId, memberIds:[], createdAt }
 const tasks = [];        // { id, projectId, title, assigneeId, status, createdAt }
+const apiKeys = [];      // { id, userId, name, key, createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 const sessions = {};     // token -> userId
 const shares = {};       // shareToken -> noteId
@@ -63,6 +64,7 @@ let teamSeq = 1;
 let messageSeq = 1;
 let projectSeq = 1;
 let taskSeq = 1;
+let apiKeySeq = 1;
 
 function hashPassword(password, salt) {
   salt = salt || crypto.randomBytes(16).toString('hex');
@@ -129,6 +131,10 @@ function auth(req, res, next) {
       // reject JWTs whose token version is stale (e.g. issued before a password change)
       if (u && (payload.tv || 0) === (u.tokenVersion || 0)) userId = payload.sub;
     }
+  }
+  if (!userId) {
+    const k = apiKeys.find(a => a.key === token);
+    if (k) userId = k.userId;
   }
   if (!userId) {
     return res.status(401).json({ error: 'unauthorized' });
@@ -834,6 +840,7 @@ app.get('/api/projects', auth, (req, res) => {
 app.get('/api/projects/:id', auth, (req, res) => {
   const project = projects.find(p => p.id === parseInt(req.params.id));
   if (!project) return res.status(404).json({ error: 'project not found' });
+  if (!project.memberIds.includes(req.userId)) return res.status(403).json({ error: 'forbidden' });
   res.json(project);
 });
 
@@ -873,17 +880,65 @@ app.get('/api/projects/:id/tasks', auth, (req, res) => {
   res.json(tasks.filter(t => t.projectId === project.id));
 });
 
+function taskProjectMember(task, userId) {
+  const project = projects.find(p => p.id === task.projectId);
+  return project && project.memberIds.includes(userId);
+}
+const TASK_STATUSES = new Set(['open', 'in_progress', 'done']);
+
 app.get('/api/tasks/:id', auth, (req, res) => {
   const task = tasks.find(t => t.id === parseInt(req.params.id));
   if (!task) return res.status(404).json({ error: 'task not found' });
+  if (!taskProjectMember(task, req.userId)) return res.status(403).json({ error: 'forbidden' });
   res.json(task);
 });
 
 app.put('/api/tasks/:id', auth, (req, res) => {
   const task = tasks.find(t => t.id === parseInt(req.params.id));
   if (!task) return res.status(404).json({ error: 'task not found' });
-  Object.assign(task, req.body);
+  if (!taskProjectMember(task, req.userId)) return res.status(403).json({ error: 'forbidden' });
+  const { title, status, assigneeUsername } = req.body || {};
+  if (title !== undefined) task.title = String(title);
+  if (status !== undefined) {
+    if (!TASK_STATUSES.has(status)) return res.status(400).json({ error: 'invalid status' });
+    task.status = status;
+  }
+  if (assigneeUsername !== undefined) {
+    const a = users.find(u => u.username === assigneeUsername);
+    task.assigneeId = a ? a.id : null;
+  }
   res.json(task);
+});
+
+// ---- api keys ----
+app.post('/api/apikeys', auth, (req, res) => {
+  const { name } = req.body || {};
+  const rec = {
+    id: apiKeySeq++,
+    userId: req.userId,
+    name: name || 'key',
+    key: 'ak_' + crypto.randomBytes(16).toString('hex'),
+    createdAt: new Date().toISOString(),
+  };
+  apiKeys.push(rec);
+  res.status(201).json(rec);
+});
+
+app.get('/api/apikeys', auth, (req, res) => {
+  res.json(apiKeys.filter(k => k.userId === req.userId));
+});
+
+app.get('/api/apikeys/:id', auth, (req, res) => {
+  const rec = apiKeys.find(k => k.id === parseInt(req.params.id));
+  if (!rec) return res.status(404).json({ error: 'key not found' });
+  res.json(rec);
+});
+
+app.delete('/api/apikeys/:id', auth, (req, res) => {
+  const rec = apiKeys.find(k => k.id === parseInt(req.params.id));
+  if (!rec) return res.status(404).json({ error: 'key not found' });
+  apiKeys.splice(apiKeys.indexOf(rec), 1);
+  res.json({ ok: true });
 });
 
 // ---- admin ----
