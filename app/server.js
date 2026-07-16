@@ -92,7 +92,6 @@ let apiKeySeq = 1;
 let webhookSeq = 1;
 let versionSeq = 1;
 let eventSeq = 1;
-let quickShareSeq = 100;
 
 function hashPassword(password, salt) {
   salt = salt || crypto.randomBytes(16).toString('hex');
@@ -553,12 +552,12 @@ app.post('/api/notes/:id/quickshare', auth, (req, res) => {
   const note = notes.find(n => n.id === parseInt(req.params.id));
   if (!note) return res.status(404).json({ error: 'note not found' });
   if (note.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
-  const code = String(quickShareSeq++);
+  const code = crypto.randomBytes(16).toString('hex'); // unpredictable, not sequential
   quickShares[code] = note.id;
   res.status(201).json({ code, url: `/api/qs/${code}` });
 });
 
-app.get('/api/qs/:code', (req, res) => {
+app.get('/api/qs/:code', rateLimit(60), (req, res) => {
   const noteId = quickShares[req.params.code];
   if (noteId === undefined) return res.status(404).json({ error: 'not found' });
   const note = notes.find(n => n.id === noteId);
@@ -1425,6 +1424,12 @@ app.get('/api/go', (req, res) => {
   // ("//evil"), backslash tricks ("/\evil") and pseudo-protocols (javascript:, data:)
   if (!/^\/[^/\\]/.test(to)) return res.status(400).json({ error: 'invalid redirect target' });
   res.redirect(to);
+});
+
+// OAuth-style connect callback: finish linking, then send the user back
+app.get('/api/connect/callback', (req, res) => {
+  const { returnTo } = req.query;
+  res.redirect(String(returnTo || '/'));
 });
 
 app.get('/api/health', (req, res) => {

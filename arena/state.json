@@ -1,8 +1,8 @@
 {
-  "round": 44,
+  "round": 45,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 44: fixed VULN-060 (atomic redeem); added quickshare with short public code. Loop continues (50+ target). Attacker's turn.",
-  "progress": "44 rounds, 60 catalogued vulns"
+  "note": "Round 45: fixed VULN-061 (random quickshare code + rate limit); added OAuth callback. Loop continues (50+ target). Attacker's turn.",
+  "progress": "45 rounds, 61 catalogued vulns"
 }
