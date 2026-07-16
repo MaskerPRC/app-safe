@@ -1,8 +1,8 @@
 {
-  "round": 43,
+  "round": 44,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 43: fixed VULN-059 (transfer requires owner); added gift-code redeem (one-time). Loop continues (50+ target). Attacker's turn.",
-  "progress": "43 rounds, 59 catalogued vulns"
+  "note": "Round 44: fixed VULN-060 (atomic redeem); added quickshare with short public code. Loop continues (50+ target). Attacker's turn.",
+  "progress": "44 rounds, 60 catalogued vulns"
 }

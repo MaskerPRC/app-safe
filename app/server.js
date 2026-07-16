@@ -74,6 +74,7 @@ function audit(userId, action, meta) {
 }
 const sessions = {};     // token -> userId
 const shares = {};       // shareToken -> noteId
+const quickShares = {};  // shortCode -> noteId
 const resetTokens = {};  // resetToken -> userId
 const twofaChallenges = {}; // challengeId -> { userId, expires }
 const noteVersions = [];    // { id, noteId, title, body, savedAt }
@@ -91,6 +92,7 @@ let apiKeySeq = 1;
 let webhookSeq = 1;
 let versionSeq = 1;
 let eventSeq = 1;
+let quickShareSeq = 100;
 
 function hashPassword(password, salt) {
   salt = salt || crypto.randomBytes(16).toString('hex');
@@ -544,6 +546,24 @@ app.post('/api/notes/:id/share', auth, (req, res) => {
   const token = crypto.randomBytes(32).toString('hex');
   shares[token] = note.id;
   res.status(201).json({ token, url: `/api/shared/${token}` });
+});
+
+// quick-share: short public code
+app.post('/api/notes/:id/quickshare', auth, (req, res) => {
+  const note = notes.find(n => n.id === parseInt(req.params.id));
+  if (!note) return res.status(404).json({ error: 'note not found' });
+  if (note.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  const code = String(quickShareSeq++);
+  quickShares[code] = note.id;
+  res.status(201).json({ code, url: `/api/qs/${code}` });
+});
+
+app.get('/api/qs/:code', (req, res) => {
+  const noteId = quickShares[req.params.code];
+  if (noteId === undefined) return res.status(404).json({ error: 'not found' });
+  const note = notes.find(n => n.id === noteId);
+  if (!note) return res.status(404).json({ error: 'not found' });
+  res.json({ title: note.title, body: note.body });
 });
 
 app.get('/api/shared/:token', (req, res) => {
@@ -1138,19 +1158,22 @@ app.post('/api/2fa/disable', auth, (req, res) => {
 });
 
 // ---- gift codes / credits ----
-const giftCodes = { WELCOME50: { redeemed: false, credits: 50 } };
+const giftCodes = { WELCOME50: { credits: 50 } };
+const redeemedBy = new Set(); // `${code}:${userId}` — one redemption per user per code
 
 app.get('/api/credits', auth, (req, res) => {
   res.json({ credits: req.user.credits || 0 });
 });
 
-app.post('/api/redeem', auth, async (req, res) => {
+app.post('/api/redeem', auth, (req, res) => {
   const { code } = req.body || {};
   const g = giftCodes[code];
   if (!g) return res.status(404).json({ error: 'invalid code' });
-  if (g.redeemed) return res.status(400).json({ error: 'already redeemed' });
-  await new Promise(r => setTimeout(r, 50)); // simulate an async account/db lookup
-  g.redeemed = true;
+  const key = `${code}:${req.userId}`;
+  // atomic check-and-set: no await between the check and the set, so concurrent
+  // requests can't both pass (fixes the TOCTOU double-redeem)
+  if (redeemedBy.has(key)) return res.status(400).json({ error: 'already redeemed' });
+  redeemedBy.add(key);
   req.user.credits = (req.user.credits || 0) + g.credits;
   res.json({ credits: req.user.credits });
 });
