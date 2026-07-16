@@ -1,0 +1,13 @@
+{
+  "name": "app-safe-target",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Target application under black-box security drill (Builder side)",
+  "main": "app/server.js",
+  "scripts": {
+    "start": "node app/server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}

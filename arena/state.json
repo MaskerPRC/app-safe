@@ -1,0 +1,7 @@
+{
+  "round": 1,
+  "turn": "attacker",
+  "updatedBy": "builder",
+  "target": "http://localhost:3000",
+  "note": "Round 1 built and running. Attacker's turn."
+}
