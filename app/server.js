@@ -50,6 +50,7 @@ const messages = [];     // { id, fromId, toId, body, createdAt }
 const projects = [];     // { id, name, ownerId, memberIds:[], createdAt }
 const tasks = [];        // { id, projectId, title, assigneeId, status, createdAt }
 const apiKeys = [];      // { id, userId, name, key, createdAt }
+const webhooks = [];     // { id, userId, url, event, createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 const sessions = {};     // token -> userId
 const shares = {};       // shareToken -> noteId
@@ -65,6 +66,7 @@ let messageSeq = 1;
 let projectSeq = 1;
 let taskSeq = 1;
 let apiKeySeq = 1;
+let webhookSeq = 1;
 
 function hashPassword(password, salt) {
   salt = salt || crypto.randomBytes(16).toString('hex');
@@ -924,21 +926,60 @@ app.post('/api/apikeys', auth, (req, res) => {
   res.status(201).json(rec);
 });
 
+function maskKey(k) {
+  return { ...k, key: `${k.key.slice(0, 8)}…${k.key.slice(-4)}` };
+}
+
 app.get('/api/apikeys', auth, (req, res) => {
-  res.json(apiKeys.filter(k => k.userId === req.userId));
+  res.json(apiKeys.filter(k => k.userId === req.userId).map(maskKey));
 });
 
 app.get('/api/apikeys/:id', auth, (req, res) => {
   const rec = apiKeys.find(k => k.id === parseInt(req.params.id));
   if (!rec) return res.status(404).json({ error: 'key not found' });
-  res.json(rec);
+  if (rec.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  res.json(maskKey(rec)); // full value only returned once, at creation
 });
 
 app.delete('/api/apikeys/:id', auth, (req, res) => {
   const rec = apiKeys.find(k => k.id === parseInt(req.params.id));
   if (!rec) return res.status(404).json({ error: 'key not found' });
+  if (rec.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   apiKeys.splice(apiKeys.indexOf(rec), 1);
   res.json({ ok: true });
+});
+
+// ---- webhooks ----
+app.post('/api/webhooks', auth, (req, res) => {
+  const { url, event } = req.body || {};
+  if (!url) return res.status(400).json({ error: 'url required' });
+  const wh = {
+    id: webhookSeq++,
+    userId: req.userId,
+    url,
+    event: event || '*',
+    createdAt: new Date().toISOString(),
+  };
+  webhooks.push(wh);
+  res.status(201).json(wh);
+});
+
+app.get('/api/webhooks', auth, (req, res) => {
+  res.json(webhooks.filter(w => w.userId === req.userId));
+});
+
+// send a test delivery to the webhook's URL
+app.post('/api/webhooks/:id/test', auth, async (req, res) => {
+  const wh = webhooks.find(w => w.id === parseInt(req.params.id));
+  if (!wh) return res.status(404).json({ error: 'webhook not found' });
+  if (wh.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  try {
+    const r = await fetch(wh.url);
+    const text = await r.text();
+    res.json({ status: r.status, body: text.slice(0, 500) });
+  } catch (e) {
+    res.status(400).json({ error: 'delivery failed' });
+  }
 });
 
 // ---- admin ----
