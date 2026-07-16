@@ -974,12 +974,36 @@ app.post('/api/webhooks/:id/test', auth, async (req, res) => {
   if (!wh) return res.status(404).json({ error: 'webhook not found' });
   if (wh.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   try {
-    const r = await fetch(wh.url);
-    const text = await r.text();
-    res.json({ status: r.status, body: text.slice(0, 500) });
+    // all outbound HTTP must go through the SSRF-hardened wrapper (import/avatar/webhook)
+    const text = await safeFetch(wh.url, 500);
+    res.json({ ok: true, body: text });
   } catch (e) {
     res.status(400).json({ error: 'delivery failed' });
   }
+});
+
+// ---- subscription / billing ----
+app.get('/api/subscription', auth, (req, res) => {
+  res.json({ plan: req.user.plan || 'free' });
+});
+
+app.post('/api/subscription/upgrade', auth, (req, res) => {
+  const { plan } = req.body || {};
+  req.user.plan = plan;
+  res.json({ plan: req.user.plan });
+});
+
+// pro-only analytics
+app.get('/api/analytics', auth, (req, res) => {
+  if ((req.user.plan || 'free') !== 'pro') {
+    return res.status(402).json({ error: 'pro plan required' });
+  }
+  const mine = notes.filter(n => n.userId === req.userId);
+  res.json({
+    notes: mine.length,
+    totalVotes: mine.reduce((s, n) => s + (n.votes || 0), 0),
+    published: mine.filter(n => n.published).length,
+  });
 });
 
 // ---- admin ----
