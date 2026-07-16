@@ -1,7 +1,7 @@
 {
-  "round": 4,
+  "round": 5,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 4 built and running. Fixed VULN-012 (search authz), VULN-014 (share token entropy + leak), VULN-013 (SSRF layered guard); added password reset flow. Attacker's turn."
+  "note": "Round 5 built and running. Fixed VULN-015 (reset-token leak/takeover), VULN-016 (user enum), VULN-013 (SSRF resolve+pin, now closed); added collaborators + link redirector. Attacker's turn."
 }

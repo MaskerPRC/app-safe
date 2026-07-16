@@ -1,5 +1,5 @@
 // Notes API — a small multi-user note-taking backend.
-// Round 3: fixed round-2 file/SSRF reports; added note search + public share links.
+// Round 5: fix reset-token leak + SSRF (resolve+pin); add collaborators + link redirect.
 
 const express = require('express');
 const crypto = require('crypto');
@@ -7,6 +7,8 @@ const fs = require('fs');
 const path = require('path');
 const dns = require('dns').promises;
 const net = require('net');
+const http = require('http');
+const https = require('https');
 
 const app = express();
 app.use(express.json());
@@ -88,6 +90,7 @@ function isPrivateIp(ip) {
     if (p[0] === 192 && p[1] === 168) return true;
     if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return true; // CGNAT 100.64/10
     if (p[0] === 192 && p[1] === 0 && p[2] === 0) return true;  // 192.0.0/24
+    if (p[0] === 198 && (p[1] === 18 || p[1] === 19)) return true; // 198.18/15 benchmarking (fake-ip)
     if (p[0] >= 224) return true;                               // multicast + reserved 224/4, 240/4
     return false;
   }
@@ -106,18 +109,48 @@ function isPrivateIp(ip) {
 // to reveal the true destination (wildcard-DNS services, fake-ip proxies, rebinding).
 const EMBEDDED_PRIVATE_IP = /(^|\.)(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|0\.0\.0\.0)(\.|$)/;
 
-async function assertSafeUrl(raw) {
+// Resolve the hostname to real IPs, verify NONE of them are private/reserved,
+// then connect to the exact validated IP (pinning) so the address we checked is
+// the address we talk to — no second lookup, no rebinding, no redirects. This
+// replaces the earlier string-blacklist approach, which domain-based bypasses
+// (localtest.me, *.nip.io, DNS rebinding) defeated.
+async function safeFetch(raw, maxBytes = 5000) {
   let u;
   try { u = new URL(raw); } catch { throw new Error('invalid url'); }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('protocol not allowed');
   const host = u.hostname.toLowerCase();
   if (host === 'localhost' || host.endsWith('.localhost')) throw new Error('host not allowed');
   if (EMBEDDED_PRIVATE_IP.test(host)) throw new Error('host not allowed');
+
   const resolved = await dns.lookup(u.hostname, { all: true });
+  if (!resolved.length) throw new Error('host not resolvable');
   for (const a of resolved) {
     if (isPrivateIp(a.address)) throw new Error('host not allowed');
   }
-  return u;
+  const pinned = resolved[0].address; // the exact IP we validated and will connect to
+
+  return await new Promise((resolve, reject) => {
+    const lib = u.protocol === 'https:' ? https : http;
+    const req = lib.request({
+      host: pinned,
+      servername: u.hostname,                 // SNI for TLS
+      port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: u.pathname + u.search,
+      method: 'GET',
+      headers: { Host: u.hostname },
+      timeout: 5000,
+    }, (r) => {
+      if (r.statusCode >= 300 && r.statusCode < 400) { r.destroy(); return reject(new Error('redirects not allowed')); }
+      let data = '';
+      r.setEncoding('utf8');
+      r.on('data', (c) => { data += c; if (data.length >= maxBytes) { data = data.slice(0, maxBytes); r.destroy(); } });
+      r.on('end', () => resolve(data));
+      r.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+    req.end();
+  });
 }
 
 // ---- auth ----
@@ -155,26 +188,38 @@ app.post('/api/login', (req, res) => {
 });
 
 // ---- password reset ----
-// request a reset token for an account. no mailer is configured in this
-// deployment, so the token is returned in the response for the client to use.
+// Request a reset token for an account. The token is delivered out-of-band
+// (here: written to a server-side outbox the requester cannot read) and NEVER
+// returned in the response. The response is identical whether or not the
+// account exists, so it cannot be used to enumerate usernames.
 app.post('/api/forgot-password', (req, res) => {
   const { username } = req.body || {};
   const user = users.find(u => u.username === username);
-  if (!user) return res.status(404).json({ error: 'user not found' });
-  const resetToken = crypto.randomBytes(8).toString('hex');
-  resetTokens[resetToken] = user.id;
-  res.json({ resetToken });
+  if (user) {
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    resetTokens[resetToken] = { userId: user.id, expires: Date.now() + 15 * 60 * 1000 };
+    // no mailer in this deployment: deliver via a server-side outbox (not web-reachable)
+    fs.appendFileSync(
+      path.join(__dirname, '..', 'data', 'reset-outbox.log'),
+      `${new Date().toISOString()} ${user.username} ${resetToken}\n`
+    );
+  }
+  res.json({ message: 'if that account exists, a reset link has been sent' });
 });
 
 app.post('/api/reset-password', (req, res) => {
   const { token, newPassword } = req.body || {};
-  const userId = resetTokens[token];
-  if (!userId || typeof newPassword !== 'string' || !newPassword) {
-    return res.status(400).json({ error: 'invalid token' });
+  const entry = resetTokens[token];
+  if (!entry || entry.expires < Date.now() || typeof newPassword !== 'string' || !newPassword) {
+    return res.status(400).json({ error: 'invalid or expired token' });
   }
-  const user = users.find(u => u.id === userId);
+  const user = users.find(u => u.id === entry.userId);
   user.passwordHash = hashPassword(newPassword);
   delete resetTokens[token];
+  // defense in depth: revoke all existing sessions for this account
+  for (const t of Object.keys(sessions)) {
+    if (sessions[t] === user.id) delete sessions[t];
+  }
   res.json({ ok: true });
 });
 
@@ -211,7 +256,9 @@ app.post('/api/notes', auth, (req, res) => {
 app.get('/api/notes/:id', auth, (req, res) => {
   const note = notes.find(n => n.id === parseInt(req.params.id));
   if (!note) return res.status(404).json({ error: 'note not found' });
-  if (note.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  const isOwner = note.userId === req.userId;
+  const isCollaborator = (note.collaborators || []).includes(req.userId);
+  if (!isOwner && !isCollaborator) return res.status(403).json({ error: 'forbidden' });
   res.json(note);
 });
 
@@ -252,6 +299,19 @@ app.get('/api/shared/:token', (req, res) => {
   if (!note) return res.status(404).json({ error: 'not found' });
   // public link: only expose the content, not internal ownership/attachment ids
   res.json({ title: note.title, body: note.body, createdAt: note.createdAt });
+});
+
+// ---- collaborators ----
+// grant another user read access to a note
+app.post('/api/notes/:id/collaborators', auth, (req, res) => {
+  const note = notes.find(n => n.id === parseInt(req.params.id));
+  if (!note) return res.status(404).json({ error: 'note not found' });
+  const { username } = req.body || {};
+  const u = users.find(x => x.username === username);
+  if (!u) return res.status(404).json({ error: 'user not found' });
+  if (!note.collaborators) note.collaborators = [];
+  if (!note.collaborators.includes(u.id)) note.collaborators.push(u.id);
+  res.status(201).json({ note: note.id, collaborators: note.collaborators });
 });
 
 // ---- attachments ----
@@ -298,17 +358,12 @@ app.post('/api/notes/import', auth, async (req, res) => {
   const { url } = req.body || {};
   if (!url) return res.status(400).json({ error: 'url required' });
   try {
-    await assertSafeUrl(url);
-    const r = await fetch(url, { redirect: 'manual' });
-    if (r.status >= 300 && r.status < 400) {
-      return res.status(400).json({ error: 'redirects are not allowed' });
-    }
-    const text = await r.text();
+    const text = await safeFetch(url, 5000);
     const note = {
       id: noteSeq++,
       userId: req.userId,
       title: `Imported from ${url}`,
-      body: text.slice(0, 5000),
+      body: text,
       attachments: [],
       createdAt: new Date().toISOString(),
     };
@@ -338,6 +393,13 @@ app.get('/api/admin/users', auth, requireAdmin, (req, res) => {
 });
 
 // ---- misc ----
+// convenience link redirector (e.g. for outbound links in notes)
+app.get('/api/go', (req, res) => {
+  const to = req.query.to;
+  if (!to) return res.status(400).json({ error: 'to required' });
+  res.redirect(String(to));
+});
+
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });
