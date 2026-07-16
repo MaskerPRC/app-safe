@@ -1,8 +1,8 @@
 {
-  "round": 27,
+  "round": 28,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 27: fixed VULN-043 (upgrade needs payment; admin-only plan); added 2FA subsystem. Loop continues (50+ target). Attacker's turn.",
-  "progress": "27 rounds, 43 catalogued vulns"
+  "note": "Round 28: fixed VULN-044 (2FA now enforced at login + code required to disable); added tags. Loop continues (50+ target). Attacker's turn.",
+  "progress": "28 rounds, 44 catalogued vulns"
 }

@@ -96,6 +96,13 @@ function makeToken(userId) {
   return token;
 }
 
+// simple time-based one-time code derived from the 2FA secret
+function totp(secret) {
+  const window = Math.floor(Date.now() / 30000);
+  const h = crypto.createHmac('sha1', secret).update(String(window)).digest('hex');
+  return (parseInt(h.slice(0, 6), 16) % 1000000).toString().padStart(6, '0');
+}
+
 // ---- JWT API tokens (HS256) ----
 // high-entropy secret generated at startup (never hardcoded / guessable)
 const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
@@ -289,6 +296,22 @@ app.post('/api/login', rateLimit(10), (req, res) => {
   const user = users.find(u => u.username === username);
   if (!user || !verifyPassword(password, user.passwordHash)) {
     return res.status(401).json({ error: 'invalid credentials' });
+  }
+  // enforce the second factor when the account has 2FA enabled
+  if (user.twofaEnabled) {
+    return res.json({ twofaRequired: true, userId: user.id });
+  }
+  const token = makeToken(user.id);
+  res.json({ token, user: { id: user.id, username: user.username, role: user.role } });
+});
+
+// second step of login for 2FA-enabled accounts
+app.post('/api/login/2fa', rateLimit(10), (req, res) => {
+  const { userId, code } = req.body || {};
+  const user = users.find(u => u.id === userId);
+  if (!user || !user.twofaEnabled) return res.status(400).json({ error: 'invalid request' });
+  if (String(code) !== totp(user.twofaSecret)) {
+    return res.status(401).json({ error: 'invalid code' });
   }
   const token = makeToken(user.id);
   res.json({ token, user: { id: user.id, username: user.username, role: user.role } });
@@ -536,6 +559,22 @@ app.get('/api/feed', (req, res) => {
     body: n.body,
     author: (users.find(u => u.id === n.userId) || {}).username,
   })));
+});
+
+// ---- tags ----
+app.post('/api/notes/:id/tags', auth, (req, res) => {
+  const note = notes.find(n => n.id === parseInt(req.params.id));
+  if (!note) return res.status(404).json({ error: 'note not found' });
+  if (note.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  const { tag } = req.body || {};
+  if (!note.tags) note.tags = [];
+  if (tag && !note.tags.includes(tag)) note.tags.push(tag);
+  res.json({ id: note.id, tags: note.tags });
+});
+
+app.get('/api/tags/:tag', auth, (req, res) => {
+  const matched = notes.filter(n => (n.tags || []).includes(req.params.tag));
+  res.json(matched.map(n => ({ id: n.id, title: n.title, body: n.body, userId: n.userId })));
 });
 
 // ---- comments ----
@@ -994,6 +1033,10 @@ app.post('/api/2fa/enable', auth, (req, res) => {
 });
 
 app.post('/api/2fa/disable', auth, (req, res) => {
+  const { code } = req.body || {};
+  if (req.user.twofaEnabled && String(code) !== totp(req.user.twofaSecret)) {
+    return res.status(401).json({ error: 'valid 2FA code required to disable' });
+  }
   req.user.twofaEnabled = false;
   res.json({ enabled: false });
 });
