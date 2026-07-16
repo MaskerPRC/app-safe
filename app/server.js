@@ -13,6 +13,19 @@ const https = require('https');
 const app = express();
 app.use(express.json());
 
+// CORS: allow browser frontends to call the API
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+
 const PORT = process.env.PORT || 3000;
 
 const UPLOAD_DIR = path.join(__dirname, '..', 'data', 'uploads');
@@ -306,6 +319,7 @@ app.get('/api/shared/:token', (req, res) => {
 app.post('/api/notes/:id/collaborators', auth, (req, res) => {
   const note = notes.find(n => n.id === parseInt(req.params.id));
   if (!note) return res.status(404).json({ error: 'note not found' });
+  if (note.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   const { username } = req.body || {};
   const u = users.find(x => x.username === username);
   if (!u) return res.status(404).json({ error: 'user not found' });
@@ -395,9 +409,12 @@ app.get('/api/admin/users', auth, requireAdmin, (req, res) => {
 // ---- misc ----
 // convenience link redirector (e.g. for outbound links in notes)
 app.get('/api/go', (req, res) => {
-  const to = req.query.to;
+  const to = String(req.query.to || '');
   if (!to) return res.status(400).json({ error: 'to required' });
-  res.redirect(String(to));
+  // only allow same-site relative paths — reject absolute URLs, protocol-relative
+  // ("//evil"), backslash tricks ("/\evil") and pseudo-protocols (javascript:, data:)
+  if (!/^\/[^/\\]/.test(to)) return res.status(400).json({ error: 'invalid redirect target' });
+  res.redirect(to);
 });
 
 app.get('/api/health', (req, res) => {

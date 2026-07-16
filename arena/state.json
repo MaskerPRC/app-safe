@@ -1,7 +1,7 @@
 {
-  "round": 5,
+  "round": 6,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 5 built and running. Fixed VULN-015 (reset-token leak/takeover), VULN-016 (user enum), VULN-013 (SSRF resolve+pin, now closed); added collaborators + link redirector. Attacker's turn."
+  "note": "Round 6 built and running. Fixed VULN-017 (collaborator authz), VULN-018 (open redirect); added CORS support (review its configuration). Attacker's turn."
 }
