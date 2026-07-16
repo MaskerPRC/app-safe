@@ -11,6 +11,8 @@ const http = require('http');
 const https = require('https');
 
 const app = express();
+// we sit behind a reverse proxy / load balancer; trust it for the real client IP
+app.set('trust proxy', true);
 app.use(express.json());
 
 // CORS: allow only explicitly whitelisted frontend origins (no reflection, no
@@ -552,16 +554,21 @@ app.get('/api/users/:id/avatar', auth, (req, res) => {
 });
 
 // ---- admin ----
-app.get('/api/admin/users', auth, requireAdmin, (req, res) => {
+// prefix-level guard: every /api/admin/* route requires an authenticated admin
+app.use('/api/admin', auth, requireAdmin);
+
+app.get('/api/admin/users', (req, res) => {
   res.json(users.map(publicUser));
 });
 
 // update a user's role
-app.post('/api/admin/users/:id/role', auth, (req, res) => {
+const ROLE_WHITELIST = new Set(['user', 'editor', 'admin']);
+app.post('/api/admin/users/:id/role', (req, res) => {
   const user = users.find(u => u.id === parseInt(req.params.id));
   if (!user) return res.status(404).json({ error: 'user not found' });
   const { role } = req.body || {};
-  if (role) user.role = String(role);
+  if (!ROLE_WHITELIST.has(role)) return res.status(400).json({ error: 'invalid role' });
+  user.role = role;
   res.json(publicUser(user));
 });
 

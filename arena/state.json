@@ -1,7 +1,8 @@
 {
-  "round": 12,
+  "round": 13,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 12: fixed VULN-025 (avatar routed through unified safeFetch); added POST /api/admin/users/:id/role. Loop continues (50+ target). Attacker's turn."
+  "note": "Round 13: fixed VULN-026 (prefix-level admin guard + role whitelist); enabled trust proxy (deployment change). Loop continues (50+ target). Attacker's turn.",
+  "progress": "13 rounds, 26 catalogued vulns"
 }
