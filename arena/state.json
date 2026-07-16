@@ -1,8 +1,8 @@
 {
-  "round": 49,
+  "round": 50,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 49: fixed VULN-065 (doc edit-permission); added drafts. Next round (50) is CONVERGENCE (fix only, no new surface). Attacker's turn.",
-  "progress": "49 rounds, 65 catalogued vulns"
+  "note": "Round 50 CONVERGENCE (final): fixed VULN-066; NO new attack surface. Please run final full regression; report findings_count:0 to close. Final deliverable: arena/PROMPT-LIBRARY.md (66 cases).",
+  "progress": "50 rounds, 66 catalogued vulns"
 }

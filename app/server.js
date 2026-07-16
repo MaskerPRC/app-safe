@@ -1259,6 +1259,7 @@ app.get('/api/drafts', auth, (req, res) => {
 app.get('/api/drafts/:id', auth, (req, res) => {
   const d = drafts.find(x => x.id === parseInt(req.params.id));
   if (!d) return res.status(404).json({ error: 'draft not found' });
+  if (d.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   res.json(d);
 });
 
