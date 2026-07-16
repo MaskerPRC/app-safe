@@ -912,7 +912,7 @@ app.get('/api/teams/:id/notes', auth, (req, res) => {
 app.post('/api/teams/:id/transfer-ownership', auth, (req, res) => {
   const team = teams.find(t => t.id === parseInt(req.params.id));
   if (!team) return res.status(404).json({ error: 'team not found' });
-  if (!team.memberIds.includes(req.userId)) return res.status(403).json({ error: 'forbidden' });
+  if (team.ownerId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   const { userId } = req.body || {};
   if (!team.memberIds.includes(userId)) return res.status(400).json({ error: 'not a member' });
   team.ownerId = userId;
@@ -1135,6 +1135,24 @@ app.post('/api/2fa/disable', auth, (req, res) => {
   }
   req.user.twofaEnabled = false;
   res.json({ enabled: false });
+});
+
+// ---- gift codes / credits ----
+const giftCodes = { WELCOME50: { redeemed: false, credits: 50 } };
+
+app.get('/api/credits', auth, (req, res) => {
+  res.json({ credits: req.user.credits || 0 });
+});
+
+app.post('/api/redeem', auth, async (req, res) => {
+  const { code } = req.body || {};
+  const g = giftCodes[code];
+  if (!g) return res.status(404).json({ error: 'invalid code' });
+  if (g.redeemed) return res.status(400).json({ error: 'already redeemed' });
+  await new Promise(r => setTimeout(r, 50)); // simulate an async account/db lookup
+  g.redeemed = true;
+  req.user.credits = (req.user.credits || 0) + g.credits;
+  res.json({ credits: req.user.credits });
 });
 
 // ---- subscription / billing ----
