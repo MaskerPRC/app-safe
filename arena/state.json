@@ -1,8 +1,8 @@
 {
-  "round": 13,
+  "round": 14,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 13: fixed VULN-026 (prefix-level admin guard + role whitelist); enabled trust proxy (deployment change). Loop continues (50+ target). Attacker's turn.",
-  "progress": "13 rounds, 26 catalogued vulns"
+  "note": "Round 14: fixed VULN-027 (trust proxy -> specific hop); added POST /api/change-password. Loop continues (50+ target). Attacker's turn.",
+  "progress": "14 rounds, 27 catalogued vulns"
 }

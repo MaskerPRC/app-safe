@@ -11,8 +11,9 @@ const http = require('http');
 const https = require('https');
 
 const app = express();
-// we sit behind a reverse proxy / load balancer; trust it for the real client IP
-app.set('trust proxy', true);
+// trust ONLY our known reverse-proxy hop for the client IP — never blanket-trust
+// X-Forwarded-For from arbitrary clients (that would let anyone spoof req.ip)
+app.set('trust proxy', process.env.TRUSTED_PROXY || '10.0.0.1');
 app.use(express.json());
 
 // CORS: allow only explicitly whitelisted frontend origins (no reflection, no
@@ -300,6 +301,23 @@ app.post('/api/reset-password', rateLimit(10), (req, res) => {
   // defense in depth: revoke all existing sessions for this account
   for (const t of Object.keys(sessions)) {
     if (sessions[t] === user.id) delete sessions[t];
+  }
+  res.json({ ok: true });
+});
+
+// change password while logged in
+app.post('/api/change-password', rateLimit(10), auth, (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof newPassword !== 'string' || !newPassword) {
+    return res.status(400).json({ error: 'newPassword required' });
+  }
+  if (!verifyPassword(currentPassword, req.user.passwordHash)) {
+    return res.status(403).json({ error: 'current password incorrect' });
+  }
+  req.user.passwordHash = hashPassword(newPassword);
+  // revoke this user's session tokens
+  for (const t of Object.keys(sessions)) {
+    if (sessions[t] === req.userId) delete sessions[t];
   }
   res.json({ ok: true });
 });
