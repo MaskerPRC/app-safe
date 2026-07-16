@@ -56,10 +56,12 @@ const auditLog = [];     // { id, userId, action, meta, at }
 const exportJobs = [];   // { id, userId, data, createdAt }
 const contacts = [];     // { id, userId, name, email, phone, createdAt }
 const notifications = []; // { id, userId, type, text, read, createdAt }
+const bookmarks = [];    // { id, userId, noteId, label, createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 
 let contactSeq = 1;
 let notifSeq = 1;
+let bookmarkSeq = 1;
 
 let exportSeq = 1;
 let auditSeq = 1;
@@ -1149,6 +1151,7 @@ app.get('/api/notifications', auth, (req, res) => {
 app.get('/api/notifications/:id', auth, (req, res) => {
   const n = notifications.find(x => x.id === parseInt(req.params.id));
   if (!n) return res.status(404).json({ error: 'notification not found' });
+  if (n.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   res.json(n);
 });
 
@@ -1158,6 +1161,25 @@ app.post('/api/notifications/:id/read', auth, (req, res) => {
   if (n.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   n.read = true;
   res.json(n);
+});
+
+// ---- bookmarks ----
+app.post('/api/bookmarks', auth, (req, res) => {
+  const { noteId, label } = req.body || {};
+  const bm = { id: bookmarkSeq++, userId: req.userId, noteId, label: label || '', createdAt: new Date().toISOString() };
+  bookmarks.push(bm);
+  res.status(201).json(bm);
+});
+
+app.get('/api/bookmarks', auth, (req, res) => {
+  res.json(bookmarks.filter(b => b.userId === req.userId));
+});
+
+app.get('/api/bookmarks/:id', auth, (req, res) => {
+  const bm = bookmarks.find(x => x.id === parseInt(req.params.id));
+  if (!bm) return res.status(404).json({ error: 'bookmark not found' });
+  const note = notes.find(n => n.id === bm.noteId);
+  res.json({ ...bm, note: note ? { id: note.id, title: note.title, body: note.body } : null });
 });
 
 // ---- contacts / address book ----

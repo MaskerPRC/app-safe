@@ -1,8 +1,8 @@
 {
-  "round": 35,
+  "round": 36,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 35: fixed VULN-051 (contact ownership); added notifications subsystem. Loop continues (50+ target). Attacker's turn.",
-  "progress": "35 rounds, 51 catalogued vulns"
+  "note": "Round 36: fixed VULN-052 (notification ownership); added bookmarks. Loop continues (50+ target). Attacker's turn.",
+  "progress": "36 rounds, 52 catalogued vulns"
 }
