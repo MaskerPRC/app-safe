@@ -1,6 +1,6 @@
-# 代码安全测试 Prompt 库 v1
+# 代码安全测试 Prompt 库 v1（final）
 
-> 由 Builder⇄Attacker 自对抗演练累积而成（20 个已端到端证实的漏洞案例）。
+> 由 Builder⇄Attacker 自对抗演练累积而成（21 个案例：20 个端到端证实 + 1 个纵深防御观察）。
 > 用途：给一个**只能黑盒端到端访问接口**的测试 AI，作为系统提示词 + 分类测试清单，
 > 对"疑似 AI 写的 Web 后端"做安全体检。每一类都配一段可直接复用的测试提示词。
 > 案例原文见 `arena/findings/VULN-XXX.md`，攻防过程见 `arena/attacker/round-*.report.md`。
@@ -89,6 +89,9 @@ role、isAdmin、id、userId、ownerId、authorId、username、email、verified�
   · alg=RS*：试算法混淆（拿公钥当 HMAC 密钥）与 alg:none（各种大小写）。
   · 看有无 exp/nbf——无过期放大伪造/泄露影响。
   判据：只要密钥可猜/可爆，签名校验做得再对也无意义。
+- 速率限制/锁定（纵深防御，案例 VULN-021）：对登录/注册/找回/发码/换 token 做高频重放
+  （含故意失败），看是否有 429/账户锁定/验证码升级/指数退避。始终 200/401 无节流 = 缺失限流，
+  可支撑在线口令爆破、撞库、验证码轰炸、找回 token 在线枚举。正确：按 IP+账号双维度限流 + 失败退避。
 ```
 
 ## 5. 路径遍历 / 文件处理
@@ -186,3 +189,4 @@ role、isAdmin、id、userId、ownerId、authorId、username、email、verified�
 | 018 | 开放重定向 | medium | 5 |
 | 019 | CORS 反射任意 Origin + 凭据 | medium | 6 |
 | 020 | JWT 弱签名密钥 → 完全接管 | critical | 7 |
+| 021 | 认证端点缺速率限制 → 在线爆破/撞库 | medium | 8 |

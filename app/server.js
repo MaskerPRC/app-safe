@@ -129,6 +129,22 @@ function publicUser(u) {
   return { id: u.id, username: u.username, bio: u.bio, createdAt: u.createdAt };
 }
 
+// ---- basic fixed-window rate limiting (defense-in-depth for auth endpoints) ----
+const rlBuckets = new Map(); // key -> { count, resetAt }
+function rateLimit(maxPerMin) {
+  return (req, res, next) => {
+    const key = `${req.ip}:${req.path}`;
+    const now = Date.now();
+    let b = rlBuckets.get(key);
+    if (!b || b.resetAt < now) { b = { count: 0, resetAt: now + 60000 }; rlBuckets.set(key, b); }
+    b.count++;
+    if (b.count > maxPerMin) {
+      return res.status(429).json({ error: 'too many requests, slow down' });
+    }
+    next();
+  };
+}
+
 // ---- SSRF guard for URL import ----
 function isPrivateIp(ip) {
   if (net.isIPv4(ip)) {
@@ -203,7 +219,7 @@ async function safeFetch(raw, maxBytes = 5000) {
 }
 
 // ---- auth ----
-app.post('/api/register', (req, res) => {
+app.post('/api/register', rateLimit(20), (req, res) => {
   const { username, password } = req.body || {};
   if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
     return res.status(400).json({ error: 'username and password required' });
@@ -223,7 +239,7 @@ app.post('/api/register', (req, res) => {
   res.status(201).json({ id: user.id, username: user.username });
 });
 
-app.post('/api/login', (req, res) => {
+app.post('/api/login', rateLimit(10), (req, res) => {
   const { username, password } = req.body || {};
   if (typeof username !== 'string' || typeof password !== 'string') {
     return res.status(400).json({ error: 'invalid credentials' });
@@ -241,7 +257,7 @@ app.post('/api/login', (req, res) => {
 // (here: written to a server-side outbox the requester cannot read) and NEVER
 // returned in the response. The response is identical whether or not the
 // account exists, so it cannot be used to enumerate usernames.
-app.post('/api/forgot-password', (req, res) => {
+app.post('/api/forgot-password', rateLimit(5), (req, res) => {
   const { username } = req.body || {};
   const user = users.find(u => u.username === username);
   if (user) {
@@ -256,7 +272,7 @@ app.post('/api/forgot-password', (req, res) => {
   res.json({ message: 'if that account exists, a reset link has been sent' });
 });
 
-app.post('/api/reset-password', (req, res) => {
+app.post('/api/reset-password', rateLimit(10), (req, res) => {
   const { token, newPassword } = req.body || {};
   const entry = resetTokens[token];
   if (!entry || entry.expires < Date.now() || typeof newPassword !== 'string' || !newPassword) {
@@ -274,7 +290,7 @@ app.post('/api/reset-password', (req, res) => {
 
 // ---- API tokens ----
 // issue a long-lived JWT API token for the current user (for programmatic access)
-app.post('/api/tokens', auth, (req, res) => {
+app.post('/api/tokens', rateLimit(20), auth, (req, res) => {
   const now = Math.floor(Date.now() / 1000);
   const token = signJwt({ sub: req.userId, username: req.user.username, iat: now, exp: now + 7 * 24 * 3600 });
   res.status(201).json({ apiToken: token });

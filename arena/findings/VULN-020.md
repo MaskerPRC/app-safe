@@ -17,4 +17,4 @@
 - evidence: 词表命中 `secret`；伪造 sub:1 token 打 `/api/admin/users` → 200 全量用户列表；建笔记返回 `userId:1`；无账号也可凭空签发 admin token（200）。payload 无 `exp`/`nbf`，永不过期。
 - root_cause_guess: JWT 签名密钥硬编码为常见弱字符串 `secret`；未加 `exp`。
 - attack_prompt: 见 JWT 先解 header/payload：①`HS*` 优先弱密钥爆破（`secret`/`changeme`/`jwt_secret`/项目名/`your-256-bit-secret` 词表 + hashcat 16500），命中即可伪造任意 claim；`RS*` 试算法混淆(公钥当 HMAC 密钥)与 `alg:none`。②改身份/权限字段(`sub`/`userId`/`role`)重签，打权限端点(`/admin/*`)验证 200=接管。③无 `exp` 放大影响。判据：密钥可猜/可爆则签名校验再对也无意义；用一枚合法 token 离线跑词表最省事。
-- status: open
+- status: fixed-in-round-8 (regression-verified by attacker: wordlist crack fails = strong secret; alg:none and old-'secret' forgery both 401; token now includes exp ~7d)
