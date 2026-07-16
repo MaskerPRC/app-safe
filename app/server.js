@@ -1169,6 +1169,14 @@ app.get('/api/notifications/:id', auth, (req, res) => {
   res.json(n);
 });
 
+app.get('/api/notifications/:id/html', auth, (req, res) => {
+  const n = notifications.find(x => x.id === parseInt(req.params.id));
+  if (!n) return res.status(404).send('not found');
+  if (n.userId !== req.userId) return res.status(403).send('forbidden');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!doctype html><html><body><div class="notification">${n.text}</div></body></html>`);
+});
+
 app.post('/api/notifications/:id/read', auth, (req, res) => {
   const n = notifications.find(x => x.id === parseInt(req.params.id));
   if (!n) return res.status(404).json({ error: 'notification not found' });
@@ -1256,9 +1264,7 @@ app.get('/api/contacts/export.csv', auth, (req, res) => {
   const mine = contacts.filter(c => c.userId === req.userId);
   const rows = [['name', 'email', 'phone']];
   for (const c of mine) rows.push([c.name, c.email, c.phone]);
-  const csv = rows
-    .map(r => r.map(f => `"${String(f).replace(/"/g, '""')}"`).join(','))
-    .join('\r\n');
+  const csv = rows.map(r => r.map(csvCell).join(',')).join('\r\n');
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', 'attachment; filename="contacts.csv"');
   res.send(csv);
