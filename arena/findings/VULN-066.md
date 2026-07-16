@@ -13,4 +13,4 @@
 - evidence: mallory 读 alice 草稿 → 200，content 泄露；列表 GET /api/drafts → []（对）。未校验 owner。
 - root_cause_guess: drafts/:id 只 findById 就返回，未校验 owner（第 10 个同类）。
 - attack_prompt: 单条 :id 读无归属校验——本项目第 10 次同类。每引入带 GET /资源/:id 的资源无条件用无关账号打一遍；列表几乎总过滤对、单条读几乎总漏。判据：无关账号 GET /资源/:id 拿到他人记录即命中。根治：把"按 id 取单条并校验 owner"抽成统一助手/中间件强制所有此类端点走它——逐点修补追不上新端点。
-- status: open
+- status: fixed-in-round-50 (regression-verified by attacker: cross-user GET /api/drafts/:id -> 403)
