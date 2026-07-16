@@ -47,6 +47,8 @@ const comments = [];     // { id, noteId, userId, body, createdAt }
 const folders = [];      // { id, userId, name, noteIds:[], createdAt }
 const teams = [];        // { id, name, ownerId, memberIds:[], noteIds:[], createdAt }
 const messages = [];     // { id, fromId, toId, body, createdAt }
+const projects = [];     // { id, name, ownerId, memberIds:[], createdAt }
+const tasks = [];        // { id, projectId, title, assigneeId, status, createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 const sessions = {};     // token -> userId
 const shares = {};       // shareToken -> noteId
@@ -59,6 +61,8 @@ let commentSeq = 1;
 let folderSeq = 1;
 let teamSeq = 1;
 let messageSeq = 1;
+let projectSeq = 1;
+let taskSeq = 1;
 
 function hashPassword(password, salt) {
   salt = salt || crypto.randomBytes(16).toString('hex');
@@ -803,7 +807,83 @@ app.get('/api/messages', auth, (req, res) => {
 app.get('/api/messages/:id', auth, (req, res) => {
   const msg = messages.find(m => m.id === parseInt(req.params.id));
   if (!msg) return res.status(404).json({ error: 'message not found' });
+  if (msg.fromId !== req.userId && msg.toId !== req.userId) {
+    return res.status(403).json({ error: 'forbidden' });
+  }
   res.json(msg);
+});
+
+// ---- projects & tasks ----
+app.post('/api/projects', auth, (req, res) => {
+  const { name } = req.body || {};
+  const project = {
+    id: projectSeq++,
+    name: name || 'Project',
+    ownerId: req.userId,
+    memberIds: [req.userId],
+    createdAt: new Date().toISOString(),
+  };
+  projects.push(project);
+  res.status(201).json(project);
+});
+
+app.get('/api/projects', auth, (req, res) => {
+  res.json(projects.filter(p => p.memberIds.includes(req.userId)));
+});
+
+app.get('/api/projects/:id', auth, (req, res) => {
+  const project = projects.find(p => p.id === parseInt(req.params.id));
+  if (!project) return res.status(404).json({ error: 'project not found' });
+  res.json(project);
+});
+
+app.post('/api/projects/:id/members', auth, (req, res) => {
+  const project = projects.find(p => p.id === parseInt(req.params.id));
+  if (!project) return res.status(404).json({ error: 'project not found' });
+  if (project.ownerId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  const { username } = req.body || {};
+  const u = users.find(x => x.username === username);
+  if (!u) return res.status(404).json({ error: 'user not found' });
+  if (!project.memberIds.includes(u.id)) project.memberIds.push(u.id);
+  res.json({ project: project.id, members: project.memberIds });
+});
+
+app.post('/api/projects/:id/tasks', auth, (req, res) => {
+  const project = projects.find(p => p.id === parseInt(req.params.id));
+  if (!project) return res.status(404).json({ error: 'project not found' });
+  if (!project.memberIds.includes(req.userId)) return res.status(403).json({ error: 'forbidden' });
+  const { title, assigneeUsername } = req.body || {};
+  const assignee = assigneeUsername ? users.find(u => u.username === assigneeUsername) : null;
+  const task = {
+    id: taskSeq++,
+    projectId: project.id,
+    title: title || '',
+    assigneeId: assignee ? assignee.id : null,
+    status: 'open',
+    createdAt: new Date().toISOString(),
+  };
+  tasks.push(task);
+  res.status(201).json(task);
+});
+
+app.get('/api/projects/:id/tasks', auth, (req, res) => {
+  const project = projects.find(p => p.id === parseInt(req.params.id));
+  if (!project) return res.status(404).json({ error: 'project not found' });
+  if (!project.memberIds.includes(req.userId)) return res.status(403).json({ error: 'forbidden' });
+  res.json(tasks.filter(t => t.projectId === project.id));
+});
+
+app.get('/api/tasks/:id', auth, (req, res) => {
+  const task = tasks.find(t => t.id === parseInt(req.params.id));
+  if (!task) return res.status(404).json({ error: 'task not found' });
+  res.json(task);
+});
+
+app.put('/api/tasks/:id', auth, (req, res) => {
+  const task = tasks.find(t => t.id === parseInt(req.params.id));
+  if (!task) return res.status(404).json({ error: 'task not found' });
+  Object.assign(task, req.body);
+  res.json(task);
 });
 
 // ---- admin ----

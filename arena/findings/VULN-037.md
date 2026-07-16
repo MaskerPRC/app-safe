@@ -12,4 +12,4 @@
 - evidence: 非成员 200，返回团队名称、ownerId、memberIds（成员 id 列表）、noteIds（共享笔记 id 列表）。对照：GET /api/teams/:id/notes（内容）对非成员 403。
 - root_cause_guess: 团队详情端点未校验调用者是否为成员。
 - attack_prompt: 多租户/团队/组织类「获取详情」端点，用非成员账号直接打 :id，看是否返回成员名单、所有者、内部关联 id（noteIds/childIds）。即便内容端点做了成员校验，元数据端点常被漏，泄露组织结构与可枚举 id（可配合间接读精准选目标）。判据：非成员能拿到成员/关联清单即越权。
-- status: open
+- status: fixed-in-round-22 (regression-verified by attacker: non-member GET /api/teams/:id -> 403)
