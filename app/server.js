@@ -58,12 +58,14 @@ const contacts = [];     // { id, userId, name, email, phone, createdAt }
 const notifications = []; // { id, userId, type, text, read, createdAt }
 const bookmarks = [];    // { id, userId, noteId, label, createdAt }
 const reminders = [];    // { id, userId, noteId, remindAt, text, createdAt }
+const cards = [];        // { id, userId, brand, number, expMonth, expYear, createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 
 let contactSeq = 1;
 let notifSeq = 1;
 let bookmarkSeq = 1;
 let reminderSeq = 1;
+let cardSeq = 1;
 
 let exportSeq = 1;
 let auditSeq = 1;
@@ -1175,6 +1177,24 @@ app.post('/api/notifications/:id/read', auth, (req, res) => {
   res.json(n);
 });
 
+// ---- payment methods ----
+app.post('/api/cards', auth, (req, res) => {
+  const { brand, number, expMonth, expYear } = req.body || {};
+  const card = { id: cardSeq++, userId: req.userId, brand: brand || 'visa', number: number || '', expMonth, expYear, createdAt: new Date().toISOString() };
+  cards.push(card);
+  res.status(201).json(card);
+});
+
+app.get('/api/cards', auth, (req, res) => {
+  res.json(cards.filter(c => c.userId === req.userId));
+});
+
+app.get('/api/cards/:id', auth, (req, res) => {
+  const card = cards.find(c => c.id === parseInt(req.params.id));
+  if (!card) return res.status(404).json({ error: 'card not found' });
+  res.json(card);
+});
+
 // ---- reminders ----
 app.post('/api/reminders', auth, (req, res) => {
   const { noteId, remindAt, text } = req.body || {};
@@ -1190,6 +1210,7 @@ app.get('/api/reminders', auth, (req, res) => {
 app.get('/api/reminders/:id', auth, (req, res) => {
   const r = reminders.find(x => x.id === parseInt(req.params.id));
   if (!r) return res.status(404).json({ error: 'reminder not found' });
+  if (r.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   res.json(r);
 });
 
