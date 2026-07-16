@@ -57,11 +57,13 @@ const exportJobs = [];   // { id, userId, data, createdAt }
 const contacts = [];     // { id, userId, name, email, phone, createdAt }
 const notifications = []; // { id, userId, type, text, read, createdAt }
 const bookmarks = [];    // { id, userId, noteId, label, createdAt }
+const reminders = [];    // { id, userId, noteId, remindAt, text, createdAt }
 const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per note
 
 let contactSeq = 1;
 let notifSeq = 1;
 let bookmarkSeq = 1;
+let reminderSeq = 1;
 
 let exportSeq = 1;
 let auditSeq = 1;
@@ -738,10 +740,14 @@ app.put('/api/users/me', auth, (req, res) => {
   res.json(publicUser(req.user));
 });
 
-// update my UI preferences
+// update my UI preferences (whitelisted, kept in an isolated sub-object)
+const PREF_KEYS = ['theme', 'language', 'density', 'timezone'];
 app.put('/api/users/me/preferences', auth, (req, res) => {
-  Object.assign(req.user, req.body);
-  res.json(publicUser(req.user));
+  req.user.preferences = req.user.preferences || {};
+  for (const k of PREF_KEYS) {
+    if (req.body && req.body[k] !== undefined) req.user.preferences[k] = req.body[k];
+  }
+  res.json({ preferences: req.user.preferences });
 });
 
 // public HTML profile card for a user
@@ -1167,6 +1173,24 @@ app.post('/api/notifications/:id/read', auth, (req, res) => {
   if (n.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
   n.read = true;
   res.json(n);
+});
+
+// ---- reminders ----
+app.post('/api/reminders', auth, (req, res) => {
+  const { noteId, remindAt, text } = req.body || {};
+  const r = { id: reminderSeq++, userId: req.userId, noteId: noteId || null, remindAt: remindAt || null, text: text || '', createdAt: new Date().toISOString() };
+  reminders.push(r);
+  res.status(201).json(r);
+});
+
+app.get('/api/reminders', auth, (req, res) => {
+  res.json(reminders.filter(x => x.userId === req.userId));
+});
+
+app.get('/api/reminders/:id', auth, (req, res) => {
+  const r = reminders.find(x => x.id === parseInt(req.params.id));
+  if (!r) return res.status(404).json({ error: 'reminder not found' });
+  res.json(r);
 });
 
 // ---- bookmarks ----
