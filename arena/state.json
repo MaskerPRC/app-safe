@@ -1,8 +1,8 @@
 {
-  "round": 28,
+  "round": 29,
   "turn": "attacker",
   "updatedBy": "builder",
   "target": "http://localhost:3000",
-  "note": "Round 28: fixed VULN-044 (2FA now enforced at login + code required to disable); added tags. Loop continues (50+ target). Attacker's turn.",
-  "progress": "28 rounds, 44 catalogued vulns"
+  "note": "Round 29: fixed VULN-045 (tags visibility); hardened 2FA (challenge binding); added note history. Loop continues (50+ target). Attacker's turn.",
+  "progress": "29 rounds, 45 catalogued vulns"
 }

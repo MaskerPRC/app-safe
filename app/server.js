@@ -55,6 +55,8 @@ const noteVotes = new Set(); // `${noteId}:${userId}` — one vote per user per 
 const sessions = {};     // token -> userId
 const shares = {};       // shareToken -> noteId
 const resetTokens = {};  // resetToken -> userId
+const twofaChallenges = {}; // challengeId -> { userId, expires }
+const noteVersions = [];    // { id, noteId, title, body, savedAt }
 
 let userSeq = 1;
 let noteSeq = 1;
@@ -67,6 +69,7 @@ let projectSeq = 1;
 let taskSeq = 1;
 let apiKeySeq = 1;
 let webhookSeq = 1;
+let versionSeq = 1;
 
 function hashPassword(password, salt) {
   salt = salt || crypto.randomBytes(16).toString('hex');
@@ -297,9 +300,13 @@ app.post('/api/login', rateLimit(10), (req, res) => {
   if (!user || !verifyPassword(password, user.passwordHash)) {
     return res.status(401).json({ error: 'invalid credentials' });
   }
-  // enforce the second factor when the account has 2FA enabled
+  // enforce the second factor when the account has 2FA enabled. Password has been
+  // verified here, so we hand back a short-lived challenge that step 2 must present —
+  // step 2 can't be reached with just a userId + guessed code.
   if (user.twofaEnabled) {
-    return res.json({ twofaRequired: true, userId: user.id });
+    const challengeId = crypto.randomBytes(16).toString('hex');
+    twofaChallenges[challengeId] = { userId: user.id, expires: Date.now() + 5 * 60 * 1000 };
+    return res.json({ twofaRequired: true, challengeId });
   }
   const token = makeToken(user.id);
   res.json({ token, user: { id: user.id, username: user.username, role: user.role } });
@@ -307,12 +314,15 @@ app.post('/api/login', rateLimit(10), (req, res) => {
 
 // second step of login for 2FA-enabled accounts
 app.post('/api/login/2fa', rateLimit(10), (req, res) => {
-  const { userId, code } = req.body || {};
-  const user = users.find(u => u.id === userId);
+  const { challengeId, code } = req.body || {};
+  const ch = twofaChallenges[challengeId];
+  if (!ch || ch.expires < Date.now()) return res.status(400).json({ error: 'invalid or expired challenge' });
+  const user = users.find(u => u.id === ch.userId);
   if (!user || !user.twofaEnabled) return res.status(400).json({ error: 'invalid request' });
   if (String(code) !== totp(user.twofaSecret)) {
     return res.status(401).json({ error: 'invalid code' });
   }
+  delete twofaChallenges[challengeId];
   const token = makeToken(user.id);
   res.json({ token, user: { id: user.id, username: user.username, role: user.role } });
 });
@@ -478,10 +488,19 @@ app.put('/api/notes/:id', auth, (req, res) => {
   const note = notes.find(n => n.id === parseInt(req.params.id));
   if (!note) return res.status(404).json({ error: 'note not found' });
   if (note.userId !== req.userId) return res.status(403).json({ error: 'forbidden' });
+  // snapshot the current content before overwriting
+  noteVersions.push({ id: versionSeq++, noteId: note.id, title: note.title, body: note.body, savedAt: new Date().toISOString() });
   const { title, body } = req.body || {};
   if (title !== undefined) note.title = title;
   if (body !== undefined) note.body = body;
   res.json(note);
+});
+
+// past versions of a note
+app.get('/api/notes/:id/history', auth, (req, res) => {
+  const note = notes.find(n => n.id === parseInt(req.params.id));
+  if (!note) return res.status(404).json({ error: 'note not found' });
+  res.json(noteVersions.filter(v => v.noteId === note.id));
 });
 
 app.delete('/api/notes/:id', auth, (req, res) => {
@@ -573,7 +592,9 @@ app.post('/api/notes/:id/tags', auth, (req, res) => {
 });
 
 app.get('/api/tags/:tag', auth, (req, res) => {
-  const matched = notes.filter(n => (n.tags || []).includes(req.params.tag));
+  const matched = notes.filter(n =>
+    (n.tags || []).includes(req.params.tag) && (n.userId === req.userId || n.published)
+  );
   res.json(matched.map(n => ({ id: n.id, title: n.title, body: n.body, userId: n.userId })));
 });
 
